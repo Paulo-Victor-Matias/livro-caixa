@@ -11,9 +11,9 @@ Quanto sobra de verdade rodando de Uber e 99, quando entram na conta o seguro, o
 
 > Projeto de portfólio em engenharia de dados, construído a partir de um problema real: a minha rotina como motorista de aplicativo em Uberlândia/MG, somada à formação em Gestão Financeira.
 
-| Painel do motorista | Resultado do mês | Lançamento no celular |
+| Lançar rápido (conversa) | Painel do motorista | Resultado do mês |
 |---|---|---|
-| ![Painel](docs/painel.png) | ![Resultado](docs/resultado.png) | ![Turno](docs/turno.png) |
+| ![Lançar rápido](docs/chat.png) | ![Painel](docs/painel.png) | ![Resultado](docs/resultado.png) |
 
 *Imagens geradas com os dados fictícios do projeto.*
 
@@ -34,6 +34,20 @@ Aqui, cada lançamento carrega uma **regra de rateio** que diz como ele vira cus
 | `consumo` | combustível | pelo método do tanque cheio, nos dias que o tanque cobriu |
 
 Lançamentos podem ser **previstos** (provisões, como a reserva para os próximos pneus): entram na competência, mas não no caixa.
+
+## Lançar rápido: escreva do seu jeito
+
+A tela inicial é uma conversa. Você escreve como falaria e o assistente entende o que der, perguntando só o que faltar, com botões:
+
+| Você escreve | O assistente |
+|---|---|
+| `abasteci 150 reais, 37,5 litros, rodei 350 km, tanque cheio` | reconhece valor, litros, km e tanque cheio; pergunta só a forma de pagamento |
+| `seguro 2400` | pergunta o período (este mês, 12 meses, ano) e divide o valor por dia |
+| `pneus 1600` | pergunta a vida útil em km e se é provisão |
+| `paguei 45 de estacionamento ontem` | categoria e data reconhecidas; pergunta a conta |
+| `iniciar turno uber 52310` / `encerrar turno 52420 ganhei 180 promo 20 e 14 corridas` | abre e fecha o turno com odômetro, ganhos e corridas |
+
+O interpretador (`src/livro_caixa/assistente.py`) usa regras de palavras-chave, sem IA paga: é gratuito, previsível e testado. Antes de salvar, ele mostra um resumo para confirmar.
 
 ## Arquitetura
 
@@ -132,7 +146,7 @@ A aba *De onde vem o custo por km* mostra cada item com seu valor em R$/km.
 - **Testes genéricos**: chaves únicas, valores aceitos, relacionamentos.
 - **Testes singulares** (`transform/tests`): consumo entre 3 e 30 km/L; rateio por período soma exatamente o valor pago; item por km nunca custa mais do que custou; combustível da competência bate com os ciclos; turno entre 0 e 16 horas.
 - **Testes unitários do dbt**: tanque parcial acumulando até o cheio; item por km parando na vida útil.
-- **pytest**: leitores de arquivo, gravação no banco, regras das marts e todas as páginas do app (com `streamlit.testing`).
+- **pytest**: leitores de arquivo, interpretador do chat, gravação no banco, regras das marts, todas as páginas do app e conversas completas de lançamento (com `streamlit.testing`).
 - **Conferência**: o app compara os ganhos lançados nos turnos com os relatórios importados, dia a dia.
 
 ## Rodando localmente
@@ -182,7 +196,8 @@ Testes: `TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/postgre
 
 ## Próximas fases
 
-- [ ] **Entrada rápida**: bot no Telegram (e depois WhatsApp) gravando no mesmo livro-caixa
+- [x] **Entrada rápida no app**: lançamento por conversa com opções guiadas
+- [ ] Bot no Telegram (e depois WhatsApp) reaproveitando o mesmo interpretador
 - [ ] **Módulo família**: importação de extrato bancário (OFX/CSV), orçamento por categoria e alertas de limite
 - [ ] Leitor do relatório da 99 e do arquivo de dados pessoais da Uber (LGPD)
 - [ ] Alertas de manutenção por km e versão do pipeline em PySpark/Databricks
