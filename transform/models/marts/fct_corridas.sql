@@ -1,0 +1,19 @@
+-- Uma corrida por linha, em cascata: o que o passageiro pagou, a parte do app,
+-- o seu ganho e o custo estimado de rodar (incluindo os km sem passageiro).
+with veiculo as (
+    select min(veiculo_id) as veiculo_id from {{ ref('stg_veiculos') }} where ativo
+)
+
+select
+    c.*,
+    c.valor_passageiro - c.ganho                                      as taxa_app,
+    1 - {{ divide('c.ganho', 'c.valor_passageiro') }}                 as pct_taxa_app,
+    c.km / o.ocupacao                                                 as km_total_estimado,
+    (c.km / o.ocupacao) * (tx.custo_combustivel_km + tx.desgaste_km)  as custo_variavel_estimado,
+    c.ganho - (c.km / o.ocupacao) * (tx.custo_combustivel_km + tx.desgaste_km) as lucro_estimado,
+    {{ divide('c.ganho', 'c.km') }}                                   as r_por_km,
+    {{ divide('c.ganho * 60', 'c.minutos') }}                         as r_por_hora_em_viagem
+from {{ ref('stg_corridas') }} c
+cross join {{ ref('int_ocupacao') }} o
+cross join veiculo v
+left join {{ ref('int_taxas_custo_diarias') }} tx on tx.veiculo_id = v.veiculo_id and tx.dia = c.data

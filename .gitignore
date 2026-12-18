@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# dbt
+transform/target/
+transform/dbt_packages/
+transform/logs/
+logs/
+
+# Dados reais e segredos: nunca vão para o GitHub
+data/*
+!data/.gitkeep
+*.pdf
+.env
+.streamlit/secrets.toml

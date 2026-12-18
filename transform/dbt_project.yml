@@ -1,0 +1,27 @@
+name: livro_caixa
+version: "0.1.0"
+config-version: 2
+profile: livro_caixa
+
+model-paths: ["models"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+seed-paths: ["seeds"]
+target-path: "target"
+clean-targets: ["target", "dbt_packages"]
+
+# Volume pequeno: tudo como view. O dashboard lê dados sempre atualizados,
+# sem precisar de orquestração a cada lançamento. Ao crescer, as marts viram
+# tabelas incrementais.
+models:
+  livro_caixa:
+    +materialized: view
+    staging:
+      +schema: silver
+    intermediate:
+      +schema: silver
+    marts:
+      +schema: gold
+
+flags:
+  send_anonymous_usage_stats: false

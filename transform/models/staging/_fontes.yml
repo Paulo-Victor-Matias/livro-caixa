@@ -1,0 +1,42 @@
+version: 2
+
+sources:
+  - name: raw
+    description: Camada bronze. Tudo o que foi lançado no app ou importado dos relatórios, sem transformação.
+    schema: raw
+    tables:
+      - name: parametros
+      - name: centros_custo
+      - name: categorias
+      - name: contas
+      - name: veiculos
+      - name: lancamentos
+        description: Livro-caixa. Cada linha é uma entrada ou saída de dinheiro, com a regra de rateio por competência.
+        columns:
+          - name: id
+            data_tests: [unique, not_null]
+          - name: rateio
+            data_tests:
+              - accepted_values:
+                  arguments:
+                    values: ["na_data", "periodo", "por_km", "consumo"]
+          - name: status
+            data_tests:
+              - accepted_values:
+                  arguments:
+                    values: ["realizado", "previsto"]
+      - name: abastecimentos
+        columns:
+          - name: lancamento_id
+            data_tests:
+              - unique
+              - relationships:
+                  arguments:
+                    to: source('raw', 'lancamentos')
+                    field: id
+      - name: turnos
+      - name: corridas
+        columns:
+          - name: chave_unica
+            data_tests: [unique, not_null]
+      - name: promocoes

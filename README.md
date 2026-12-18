@@ -1,0 +1,195 @@
+# 📒 Livro-caixa
+
+**Finanças pessoais em regime de competência, com um módulo para motoristas de aplicativo.**
+
+Quanto sobra de verdade rodando de Uber e 99, quando entram na conta o seguro, o IPVA, os pneus, a depreciação do carro e a parte que o app fica de cada corrida? Este projeto responde com dados, com cada custo aberto item por item:
+
+- Qual o **R$/km mínimo** para aceitar uma corrida?
+- **UberX ou Prioridade**: qual paga mais por hora?
+- Qual **horário** e **dia da semana** dão mais lucro por hora?
+- Qual o **resultado do mês** no caixa e na competência, separando carro, casa e pessoal?
+
+> Projeto de portfólio em engenharia de dados, construído a partir de um problema real: a minha rotina como motorista de aplicativo em Uberlândia/MG, somada à formação em Gestão Financeira.
+
+| Painel do motorista | Resultado do mês | Lançamento no celular |
+|---|---|---|
+| ![Painel](docs/painel.png) | ![Resultado](docs/resultado.png) | ![Turno](docs/turno.png) |
+
+*Imagens geradas com os dados fictícios do projeto.*
+
+## O problema que este projeto resolve
+
+Planilhas e apps de controle para motorista costumam somar **ganhos − gastos do mês**. Isso engana de duas formas:
+
+1. **Regime de caixa distorce o mês.** Pagou o IPVA em janeiro? Janeiro parece prejuízo e os outros meses parecem lucro. Trocou os pneus? O mês da troca afunda.
+2. **Custos invisíveis ficam de fora.** Desgaste, depreciação, o rendimento que o dinheiro do carro teria e a taxa do app não aparecem no extrato, mas são reais.
+
+Aqui, cada lançamento carrega uma **regra de rateio** que diz como ele vira custo ao longo do tempo:
+
+| Rateio | Exemplo | Como vira custo |
+|---|---|---|
+| `na_data` | estacionamento, multa, mercado | tudo na data |
+| `periodo` | seguro anual, IPVA, plano de celular | valor ÷ dias de vigência |
+| `por_km` | pneus, troca de óleo, freios | valor ÷ vida útil em km, conforme o carro roda, até esgotar |
+| `consumo` | combustível | pelo método do tanque cheio, nos dias que o tanque cobriu |
+
+Lançamentos podem ser **previstos** (provisões, como a reserva para os próximos pneus): entram na competência, mas não no caixa.
+
+## Arquitetura
+
+```mermaid
+flowchart LR
+    subgraph Entrada
+        A[App Streamlit<br/>turnos, abastecimentos,<br/>receitas e despesas]
+        B[PDF semanal da Uber]
+        C[CSV de corridas<br/>km, minutos, valor pago]
+        D[CSV de abastecimentos]
+    end
+    subgraph Postgres[Postgres · Supabase]
+        RAW[(raw<br/>bronze)]
+        SILVER[(silver<br/>staging e regras)]
+        GOLD[(gold<br/>fatos e marts)]
+    end
+    A & B & C & D -->|Python| RAW
+    RAW -->|dbt| SILVER -->|dbt| GOLD
+    GOLD --> P[Painel do motorista]
+    GOLD --> R[Resultado do mês]
+```
+
+| Camada | Onde | O que tem |
+|---|---|---|
+| **Bronze** | `database/migrations` → schema `raw` | Lançamentos do livro-caixa e dados operacionais (turnos, abastecimentos, corridas), sem cálculo. Restrições no banco barram dados inválidos (rateio por período sem datas, odômetro que volta). |
+| **Silver** | `transform/models/staging`, `intermediate` → schema `silver` | Padronização e regras: ciclos do tanque cheio, km por dia, alocação por período e por km, taxas de custo por dia. |
+| **Gold** | `transform/models/marts` → schema `gold` | `fct_turnos`, `fct_corridas` (cascata), `fct_competencia_diaria`, `fct_caixa`, `mart_resultado_mensal`, `mart_composicao_custo_km`, `mart_recomendacao`, `mart_conferencia`. |
+
+A lógica de negócio está em **SQL versionado no dbt**, com testes e documentação. O Python cuida só da ingestão (formulários e leitores de arquivo) e da interface.
+
+### Modelo de dados (bronze)
+
+```mermaid
+erDiagram
+    CENTROS_CUSTO ||--o{ CATEGORIAS : agrupa
+    CATEGORIAS ||--o{ LANCAMENTOS : classifica
+    CENTROS_CUSTO ||--o{ LANCAMENTOS : "pertence a"
+    CONTAS ||--o{ LANCAMENTOS : "pago com"
+    VEICULOS ||--o{ LANCAMENTOS : "custo de"
+    LANCAMENTOS ||--o| ABASTECIMENTOS : "dinheiro de"
+    VEICULOS ||--o{ ABASTECIMENTOS : abastece
+    VEICULOS ||--o{ TURNOS : roda
+    LANCAMENTOS {
+        date data
+        numeric valor
+        text tipo "receita ou despesa"
+        text status "realizado ou previsto"
+        text rateio "na_data, periodo, por_km, consumo"
+        date competencia_inicio
+        date competencia_fim
+        numeric vida_util_km
+    }
+    TURNOS {
+        date data
+        text app
+        time hora_inicio
+        time hora_fim
+        numeric odometro_inicio
+        numeric odometro_fim
+        numeric ganhos_corridas
+        numeric promocoes
+    }
+    CORRIDAS {
+        date data
+        time hora
+        text categoria
+        numeric ganho
+        numeric km
+        numeric valor_passageiro
+        text chave_unica
+    }
+```
+
+O livro-caixa é o centro: o abastecimento lançado para o carro é o mesmo lançamento que aparece no resultado da família. Corridas e promoções vêm dos relatórios dos apps e se ligam aos turnos pela data.
+
+## Como os números são calculados
+
+| Métrica | Regra |
+|---|---|
+| Combustível por km | Média ponderada dos 3 últimos ciclos de tanque cheio (parciais somam no ciclo seguinte) |
+| Desgaste por km | Soma de valor ÷ vida útil dos itens por km ainda ativos |
+| Fixos por dia | Itens de período do centro Carro + depreciação + custo de oportunidade (opcional) |
+| Custo por km total | Combustível + desgaste + fixos do dia × % atribuída aos apps ÷ km médio rodado nos apps por dia |
+| Ocupação | Km com passageiro ÷ km rodados, nos dias com corridas e odômetro anotados |
+| Ponto de equilíbrio | Custo por km ÷ ocupação. **Abaixo disso a corrida dá prejuízo.** |
+| Piso e corrida boa | Equilíbrio + margem mínima / margem boa (parâmetros) |
+| Lucro do turno | Ganho + promoções − km × (combustível + desgaste) − fixos do dia × % apps ÷ turnos no dia |
+| Cascata da corrida | Valor pago pelo passageiro → parte do app → custo de rodar (km ÷ ocupação × custo variável) → lucro |
+
+A aba *De onde vem o custo por km* mostra cada item com seu valor em R$/km.
+
+## Qualidade de dados
+
+`dbt build` roda modelos e testes juntos (47 nós):
+
+- **Testes genéricos**: chaves únicas, valores aceitos, relacionamentos.
+- **Testes singulares** (`transform/tests`): consumo entre 3 e 30 km/L; rateio por período soma exatamente o valor pago; item por km nunca custa mais do que custou; combustível da competência bate com os ciclos; turno entre 0 e 16 horas.
+- **Testes unitários do dbt**: tanque parcial acumulando até o cheio; item por km parando na vida útil.
+- **pytest**: leitores de arquivo, gravação no banco, regras das marts e todas as páginas do app (com `streamlit.testing`).
+- **Conferência**: o app compara os ganhos lançados nos turnos com os relatórios importados, dia a dia.
+
+## Rodando localmente
+
+Com Docker:
+
+```bash
+cp .env.example .env
+COMANDO=exemplo docker compose up    # Postgres + migrations + dados fictícios + dbt + app
+# abra http://localhost:8501
+```
+
+Sem Docker (Postgres 16 já instalado):
+
+```bash
+python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
+pip install -r requirements-dev.txt
+export DATABASE_URL=postgresql://postgres:postgres@localhost:5432/livro_caixa
+PYTHONPATH=src python -m livro_caixa exemplo           # ou "migrar" para começar vazio
+cd transform && dbt build --profiles-dir . && cd ..
+streamlit run app/streamlit_app.py
+```
+
+Documentação e linhagem dos modelos: `cd transform && dbt docs generate --profiles-dir . && dbt docs serve --profiles-dir .`
+
+Testes: `TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/postgres pytest -q` (cria e apaga um banco temporário).
+
+## Publicando (Supabase + Streamlit Community Cloud)
+
+1. Crie um projeto no [Supabase](https://supabase.com). Em *Project Settings → Database*, copie a connection string do **Session pooler**.
+2. No GitHub, em *Settings → Secrets and variables → Actions*, cadastre `DATABASE_URL`, `DBT_HOST`, `DBT_USER` e `DBT_PASSWORD`, e a variável `SUPABASE_CONFIGURADO=true`. O workflow **Publicar no Supabase** aplica as migrations e cria as views.
+3. No [Streamlit Community Cloud](https://share.streamlit.io), crie o app apontando para `app/streamlit_app.py` e cole em *Secrets* o conteúdo de `.streamlit/secrets.toml.example` preenchido.
+4. No celular, abra o link e use *Adicionar à tela inicial*.
+
+## Dados reais e privacidade
+
+- O sistema **não usa login nem senha das plataformas**. Você baixa os relatórios (drivers.uber.com → Ganhos → Relatórios semanais → Baixar o PDF) e faz o upload.
+- O app tem senha (`APP_PASSWORD`).
+- O repositório tem apenas **dados fictícios** (`src/livro_caixa/exemplo.py`); o `.gitignore` bloqueia PDFs, a pasta `data/` e arquivos de segredo.
+
+## Decisões de arquitetura
+
+- **Postgres + dbt em vez de cálculo no app**: regras em SQL versionado, testável e documentado; o app só lê as marts.
+- **Tudo como view**: com volume pessoal, as views respondem em milissegundos e o painel fica atualizado logo após cada lançamento, sem orquestração. Quando o volume crescer, as marts viram tabelas incrementais e o `dbt build` passa a rodar agendado.
+- **Rateio no próprio lançamento**: competência e caixa saem da mesma fonte, sem planilhas paralelas.
+- **Chaves de origem**: importar o mesmo relatório duas vezes não duplica nada, e o CSV de corridas completa as corridas que vieram do PDF.
+
+## Próximas fases
+
+- [ ] **Entrada rápida**: bot no Telegram (e depois WhatsApp) gravando no mesmo livro-caixa
+- [ ] **Módulo família**: importação de extrato bancário (OFX/CSV), orçamento por categoria e alertas de limite
+- [ ] Leitor do relatório da 99 e do arquivo de dados pessoais da Uber (LGPD)
+- [ ] Alertas de manutenção por km e versão do pipeline em PySpark/Databricks
+
+## Stack
+
+Python · PostgreSQL (Supabase) · dbt · SQLAlchemy · pandas · Streamlit · Altair · pdfplumber · pytest · Docker · GitHub Actions
+
+---
+Feito por **Paulo Victor Matias Ferreira** · [LinkedIn](https://www.linkedin.com/in/pv-matias-ferreira) · [GitHub](https://github.com/Paulo-Victor-Matias)

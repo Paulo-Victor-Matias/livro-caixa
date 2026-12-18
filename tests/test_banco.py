@@ -1,0 +1,62 @@
+from datetime import date, time
+
+import pytest
+from sqlalchemy.exc import IntegrityError
+
+from livro_caixa import db
+
+
+def _veiculo(engine):
+    db.inserir(engine, "veiculos", {"apelido": "Carro", "valor_atual": 50000, "valor_residual": 40000,
+                                    "anos_restantes": 4, "taxa_oportunidade_aa": 0.1})
+
+
+def test_migrations_sao_idempotentes(banco_vazio):
+    engine, _ = banco_vazio
+    assert db.migrar(engine) == []
+    assert len(db.parametros(engine)) >= 8
+
+
+def test_lancamento_herda_centro_e_rateio_da_categoria(banco_vazio):
+    engine, _ = banco_vazio
+    _veiculo(engine)
+    db.lancar(engine, data=date(2026, 1, 10), descricao="Seguro", valor=2400, tipo="despesa", categoria="Seguro",
+              competencia_inicio=date(2026, 1, 10), competencia_fim=date(2027, 1, 9), veiculo="Carro")
+    r = db.consultar(engine, """select l.rateio, cc.nome as centro from raw.lancamentos l
+                                join raw.centros_custo cc on cc.id = l.centro_custo_id""").iloc[0]
+    assert r.rateio == "periodo" and r.centro == "Carro"
+
+
+def test_periodo_sem_datas_e_rejeitado_pelo_banco(banco_vazio):
+    engine, _ = banco_vazio
+    with pytest.raises(IntegrityError):
+        db.lancar(engine, data=date(2026, 1, 10), descricao="Seguro", valor=2400, tipo="despesa", categoria="Seguro")
+
+
+def test_abastecimento_grava_dinheiro_e_operacao_juntos(banco_vazio):
+    engine, _ = banco_vazio
+    _veiculo(engine)
+    db.lancar_abastecimento(engine, veiculo="Carro", data=date(2026, 12, 3), hora=time(12, 42), km_rodados=350.5,
+                            litros=37.44, preco_litro=3.95, valor_pago=147.89)
+    r = db.consultar(engine, """select l.valor, l.rateio, a.km_rodados from raw.abastecimentos a
+                                join raw.lancamentos l on l.id = a.lancamento_id""").iloc[0]
+    assert float(r.valor) == 147.89 and r.rateio == "consumo" and float(r.km_rodados) == 350.5
+
+
+def test_importar_abastecimentos_nao_duplica(banco_vazio):
+    engine, _ = banco_vazio
+    _veiculo(engine)
+    regs = [{"data": date(2026, 12, 3), "hora": None, "km_rodados": 131.9, "litros": 42.28, "preco_litro": 3.95,
+             "valor_pago": 166.99, "tanque_cheio": True, "chave_origem": "x1"}]
+    assert db.importar_abastecimentos(engine, "Carro", regs) == (1, 0)
+    assert db.importar_abastecimentos(engine, "Carro", regs) == (0, 1)
+
+
+def test_csv_completa_corrida_que_veio_do_pdf(banco_vazio):
+    engine, _ = banco_vazio
+    base = {"data": date(2026, 1, 2), "hora": time(10, 6), "app": "Uber", "categoria": "Uber X", "ganho": 11.0,
+            "valor_passageiro": None, "origem": "pdf_semanal", "chave_unica": "Uber|2026-01-02|10:06|11.00"}
+    assert db.mesclar_corridas(engine, [{**base, "km": None, "minutos": None}]) == (1, 0)
+    assert db.mesclar_corridas(engine, [{**base, "km": 9.31, "minutos": 13.1}]) == (0, 1)
+    c = db.tabela(engine, "corridas")
+    assert len(c) == 1 and float(c.iloc[0].km) == 9.31

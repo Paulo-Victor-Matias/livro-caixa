@@ -1,0 +1,187 @@
+"""Acesso ao Postgres: migrations, gravação na camada bronze (raw) e leitura das marts (gold)."""
+from __future__ import annotations
+
+import os
+from datetime import date, time
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import Connection, Engine
+
+MIGRATIONS = Path(__file__).resolve().parents[2] / "database" / "migrations"
+LOCAL_PADRAO = "postgresql+psycopg://postgres:postgres@localhost:5432/livro_caixa"
+
+
+def normalizar_url(url: str) -> str:
+    for prefixo in ("postgres://", "postgresql://"):
+        if url.startswith(prefixo):
+            return "postgresql+psycopg://" + url[len(prefixo):]
+    return url
+
+
+def get_engine(url: str | None = None) -> Engine:
+    return create_engine(normalizar_url(url or os.getenv("DATABASE_URL") or LOCAL_PADRAO), pool_pre_ping=True)
+
+
+def migrar(engine: Engine) -> list[str]:
+    """Aplica, em ordem, as migrations ainda não aplicadas. Retorna as que rodaram."""
+    aplicadas_agora = []
+    with engine.begin() as conn:
+        conn.execute(text("create schema if not exists raw"))
+        conn.execute(text(
+            "create table if not exists raw.schema_migrations (versao text primary key, aplicada_em timestamptz default now())"))
+        feitas = {r[0] for r in conn.execute(text("select versao from raw.schema_migrations"))}
+        for arquivo in sorted(MIGRATIONS.glob("*.sql")):
+            if arquivo.name in feitas:
+                continue
+            conn.exec_driver_sql(arquivo.read_text(encoding="utf-8"))
+            conn.execute(text("insert into raw.schema_migrations (versao) values (:v)"), {"v": arquivo.name})
+            aplicadas_agora.append(arquivo.name)
+    return aplicadas_agora
+
+
+# ------------------------------------------------------------------ leitura --
+def consultar(engine: Engine, sql: str, **params) -> pd.DataFrame:
+    with engine.connect() as conn:
+        return pd.read_sql(text(sql), conn, params=params)
+
+
+def tabela(engine: Engine, nome: str, schema: str = "raw") -> pd.DataFrame:
+    return consultar(engine, f'select * from {schema}."{nome}"')
+
+
+def parametros(engine: Engine) -> dict[str, float]:
+    df = consultar(engine, "select chave, valor from raw.parametros")
+    return {r.chave: float(r.valor) for r in df.itertuples()}
+
+
+def salvar_parametro(engine: Engine, chave: str, valor: float) -> None:
+    with engine.begin() as conn:
+        conn.execute(text("update raw.parametros set valor = :v where chave = :c"), {"v": valor, "c": chave})
+
+
+def id_por_nome(conn: Connection, tabela_: str, nome: str) -> int:
+    campo = "apelido" if tabela_ == "veiculos" else "nome"
+    r = conn.execute(text(f"select id from raw.{tabela_} where {campo} = :n"), {"n": nome}).first()
+    if r is None:
+        raise ValueError(f"'{nome}' não encontrado em {tabela_}")
+    return int(r[0])
+
+
+# ------------------------------------------------------------------ escrita --
+def inserir(conn_ou_engine, tabela_: str, registro: dict[str, Any]) -> int:
+    colunas = ", ".join(registro)
+    valores = ", ".join(f":{c}" for c in registro)
+    sql = text(f"insert into raw.{tabela_} ({colunas}) values ({valores}) returning id")
+    if isinstance(conn_ou_engine, Engine):
+        with conn_ou_engine.begin() as conn:
+            return int(conn.execute(sql, registro).scalar_one())
+    return int(conn_ou_engine.execute(sql, registro).scalar_one())
+
+
+def atualizar(engine: Engine, tabela_: str, id_: int, valores: dict[str, Any]) -> None:
+    sets = ", ".join(f"{c} = :{c}" for c in valores)
+    with engine.begin() as conn:
+        conn.execute(text(f"update raw.{tabela_} set {sets} where id = :_id"), {**valores, "_id": id_})
+
+
+def excluir(engine: Engine, tabela_: str, id_: int) -> None:
+    with engine.begin() as conn:
+        conn.execute(text(f"delete from raw.{tabela_} where id = :id"), {"id": id_})
+
+
+def lancar(engine_ou_conn, *, data: date, descricao: str, valor: float, tipo: str, categoria: str,
+           centro_custo: str | None = None, conta: str | None = None, veiculo: str | None = None,
+           forma_pagamento: str | None = None, status: str = "realizado", rateio: str | None = None,
+           competencia_inicio: date | None = None, competencia_fim: date | None = None,
+           vida_util_km: float | None = None, origem: str = "manual", chave_origem: str | None = None) -> int:
+    """Grava um lançamento no livro-caixa. Centro de custo e rateio vêm da categoria se omitidos."""
+    def _gravar(conn: Connection) -> int:
+        cat = conn.execute(text(
+            "select c.id, c.centro_custo_id, c.rateio_sugerido from raw.categorias c where c.nome = :n and c.tipo = :t"),
+            {"n": categoria, "t": tipo}).first()
+        if cat is None:
+            raise ValueError(f"Categoria '{categoria}' ({tipo}) não existe")
+        return inserir(conn, "lancamentos", {
+            "data": data, "descricao": descricao, "valor": round(float(valor), 2), "tipo": tipo,
+            "categoria_id": cat.id,
+            "centro_custo_id": id_por_nome(conn, "centros_custo", centro_custo) if centro_custo else cat.centro_custo_id,
+            "conta_id": id_por_nome(conn, "contas", conta) if conta else None,
+            "veiculo_id": id_por_nome(conn, "veiculos", veiculo) if veiculo else None,
+            "forma_pagamento": forma_pagamento, "status": status, "rateio": rateio or cat.rateio_sugerido,
+            "competencia_inicio": competencia_inicio, "competencia_fim": competencia_fim,
+            "vida_util_km": vida_util_km, "origem": origem, "chave_origem": chave_origem,
+        })
+
+    if isinstance(engine_ou_conn, Engine):
+        with engine_ou_conn.begin() as conn:
+            return _gravar(conn)
+    return _gravar(engine_ou_conn)
+
+
+def lancar_abastecimento(engine: Engine, *, veiculo: str, data: date, hora: time | None, km_rodados: float,
+                         litros: float, preco_litro: float, valor_pago: float | None = None,
+                         tanque_cheio: bool = True, combustivel: str | None = None, conta: str | None = None,
+                         chave_origem: str | None = None) -> int:
+    """Abastecimento = lançamento de despesa (o dinheiro) + registro operacional (km e litros)."""
+    valor = valor_pago or round(litros * preco_litro, 2)
+    with engine.begin() as conn:
+        lanc = lancar(conn, data=data, descricao=f"Abastecimento {litros:.2f} L", valor=valor, tipo="despesa",
+                      categoria="Combustível", conta=conta, veiculo=veiculo, origem="app",
+                      chave_origem=chave_origem)
+        return inserir(conn, "abastecimentos", {
+            "lancamento_id": lanc, "veiculo_id": id_por_nome(conn, "veiculos", veiculo), "data": data, "hora": hora,
+            "km_rodados": km_rodados, "litros": litros, "preco_litro": preco_litro, "tanque_cheio": tanque_cheio,
+            "combustivel": combustivel,
+        })
+
+
+def mesclar_corridas(engine: Engine, registros: list[dict[str, Any]]) -> tuple[int, int]:
+    """Insere corridas novas e completa km/minutos/valor das que já existem (mesma chave_unica)."""
+    inseridas = atualizadas = 0
+    with engine.begin() as conn:
+        for reg in registros:
+            r = conn.execute(text("""
+                insert into raw.corridas (data, hora, app, categoria, ganho, km, minutos, valor_passageiro, origem, chave_unica)
+                values (:data, :hora, :app, :categoria, :ganho, :km, :minutos, :valor_passageiro, :origem, :chave_unica)
+                on conflict (chave_unica) do update set
+                    km = coalesce(raw.corridas.km, excluded.km),
+                    minutos = coalesce(raw.corridas.minutos, excluded.minutos),
+                    valor_passageiro = coalesce(raw.corridas.valor_passageiro, excluded.valor_passageiro)
+                returning (xmax = 0) as inserida
+            """), reg).scalar_one()
+            if r:
+                inseridas += 1
+            else:
+                atualizadas += 1
+    return inseridas, atualizadas
+
+
+def inserir_promocoes(engine: Engine, registros: list[dict[str, Any]]) -> int:
+    n = 0
+    with engine.begin() as conn:
+        for reg in registros:
+            n += conn.execute(text("""
+                insert into raw.promocoes (data, hora, app, valor, descricao, chave_unica)
+                values (:data, :hora, :app, :valor, :descricao, :chave_unica)
+                on conflict (chave_unica) do nothing
+            """), reg).rowcount
+    return n
+
+
+def importar_abastecimentos(engine: Engine, veiculo: str, registros: list[dict[str, Any]],
+                            conta: str | None = None) -> tuple[int, int]:
+    """Importa abastecimentos de planilha, ignorando os que já foram importados. Retorna (novos, repetidos)."""
+    existentes = set(consultar(engine, "select chave_origem from raw.lancamentos where chave_origem is not null")
+                     ["chave_origem"])
+    novos = 0
+    for r in registros:
+        if r["chave_origem"] in existentes:
+            continue
+        lancar_abastecimento(engine, veiculo=veiculo, data=r["data"], hora=r["hora"], km_rodados=r["km_rodados"],
+                             litros=r["litros"], preco_litro=r["preco_litro"], valor_pago=r["valor_pago"],
+                             tanque_cheio=r["tanque_cheio"], conta=conta, chave_origem=r["chave_origem"])
+        novos += 1
+    return novos, len(registros) - novos

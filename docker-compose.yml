@@ -1,0 +1,37 @@
+# Ambiente local completo: Postgres + preparação do banco (migrations + dbt) + app.
+#   docker compose up                   -> banco vazio, pronto para usar
+#   COMANDO=exemplo docker compose up   -> com dados fictícios
+services:
+  banco:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: livro_caixa
+    ports: ["5432:5432"]
+    volumes: [dados:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 3s
+      retries: 20
+
+  preparar:
+    build: .
+    depends_on:
+      banco: {condition: service_healthy}
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@banco:5432/livro_caixa
+      DBT_HOST: banco
+      DBT_PASSWORD: postgres
+      COMANDO: ${COMANDO:-migrar}
+    command: sh -c 'PYTHONPATH=src python -m livro_caixa $$COMANDO && cd transform && dbt build --profiles-dir .'
+
+  app:
+    build: .
+    depends_on:
+      preparar: {condition: service_completed_successfully}
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@banco:5432/livro_caixa
+    ports: ["8501:8501"]
+
+volumes:
+  dados:

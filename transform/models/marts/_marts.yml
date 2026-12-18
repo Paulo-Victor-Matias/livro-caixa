@@ -1,0 +1,41 @@
+version: 2
+
+models:
+  - name: fct_turnos
+    description: Um turno por linha com horas, km, ganho, custos alocados (combustível, desgaste, fixos) e lucro.
+    columns:
+      - name: turno_id
+        data_tests: [unique, not_null]
+      - name: custo_fixo
+        description: Custos fixos do dia × percentual atribuído aos apps ÷ turnos no dia.
+      - name: lucro
+        description: Ganho total − combustível − desgaste − fixos. Nulo quando faltam os odômetros.
+  - name: fct_corridas
+    description: Uma corrida por linha em cascata, do valor pago pelo passageiro ao lucro estimado.
+    columns:
+      - name: corrida_id
+        data_tests: [unique, not_null]
+      - name: km_total_estimado
+        description: Km da viagem ÷ ocupação, para incluir a busca e os km sem passageiro.
+  - name: fct_competencia_diaria
+    description: Regime de competência. Cada valor no dia em que foi consumido. Receitas positivas, despesas negativas.
+    columns:
+      - name: regra
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["na_data", "periodo", "por_km", "consumo", "turno", "economico"]
+  - name: fct_caixa
+    description: Regime de caixa. O dinheiro na data em que entrou ou saiu; previstos ficam de fora.
+  - name: mart_resultado_mensal
+    description: Resultado do mês (DRE) por centro de custo e grupo, nos regimes de caixa e competência.
+  - name: mart_desempenho_turnos
+    description: Somas de turnos por mês e dimensão (faixa horária, dia da semana, app).
+  - name: mart_desempenho_corridas
+    description: Somas de corridas por mês, app e dimensão (categoria, faixa horária, hora do pedido, distância).
+  - name: mart_composicao_custo_km
+    description: Composição do custo por km de hoje, item a item (variáveis, fixos e econômicos).
+  - name: mart_recomendacao
+    description: Ponto de equilíbrio, piso de aceite, meta de ganho por hora e melhores escolhas da janela recente.
+  - name: mart_conferencia
+    description: Ganhos lançados nos turnos x relatórios importados, por dia e app.

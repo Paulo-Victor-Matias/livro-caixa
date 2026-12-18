@@ -1,0 +1,29 @@
+"""Livro-caixa: finanças pessoais com módulo de motorista de aplicativo."""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import streamlit as st
+
+RAIZ = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(RAIZ / "src"), str(Path(__file__).resolve().parent)]
+
+from comum import checar_senha  # noqa: E402
+from paginas import cadastros, importar, lancamentos, painel, resultado  # noqa: E402
+
+st.set_page_config(page_title="Livro-caixa", page_icon="📒", layout="centered")
+
+PAGINAS = {
+    "🎯 Painel do motorista": painel.pagina,
+    "🕒 Turno": lancamentos.pagina_turno,
+    "⛽ Abastecimento": lancamentos.pagina_abastecimento,
+    "💸 Receita ou despesa": lancamentos.pagina_lancamento,
+    "📒 Resultado do mês": resultado.pagina,
+    "📥 Importar": importar.pagina,
+    "🚗 Veículo e ajustes": cadastros.pagina,
+}
+
+if checar_senha():
+    escolha = st.sidebar.radio("Menu", list(PAGINAS), index=1)
+    PAGINAS[escolha]()

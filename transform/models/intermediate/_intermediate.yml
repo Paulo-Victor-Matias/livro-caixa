@@ -1,0 +1,47 @@
+version: 2
+
+models:
+  - name: int_ciclos_tanque
+    description: Ciclos fechados pelo método do tanque cheio, com consumo (km/L) e custo por km reais.
+  - name: int_km_combustivel_diario
+    description: Km e combustível de cada ciclo distribuídos pelos dias. Estimativa de km rodados por dia.
+  - name: int_alocacao_por_km
+    description: Itens com vida útil em km (óleo, pneus) viram custo conforme o carro roda, até o limite.
+  - name: int_alocacao_periodo
+    description: Custos de período (seguro, IPVA) divididos por dia de vigência.
+  - name: int_taxas_custo_diarias
+    description: Por veículo e dia, o custo por km (combustível, desgaste) e os custos fixos do dia.
+
+unit_tests:
+  - name: tanque_parcial_acumula_ate_o_cheio
+    description: Abastecimento parcial soma km, litros e valor com o próximo tanque cheio.
+    model: int_ciclos_tanque
+    given:
+      - input: ref('stg_abastecimentos')
+        rows:
+          - {abastecimento_id: 1, veiculo_id: 1, data: "2026-11-01", hora: null, km_rodados: 300, litros: 30, valor_pago: 120, tanque_cheio: true}
+          - {abastecimento_id: 2, veiculo_id: 1, data: "2026-11-05", hora: null, km_rodados: 400, litros: 10, valor_pago: 40, tanque_cheio: false}
+          - {abastecimento_id: 3, veiculo_id: 1, data: "2026-11-08", hora: null, km_rodados: 100, litros: 40, valor_pago: 160, tanque_cheio: true}
+          - {abastecimento_id: 4, veiculo_id: 1, data: "2026-11-10", hora: null, km_rodados: 80, litros: 8, valor_pago: 32, tanque_cheio: false}
+    expect:
+      rows:
+        - {ciclo: 0, data_inicio: "2026-10-26", data_fim: "2026-11-01", km: 300.0, litros: 30.00, valor: 120.00, consumo_km_l: 10.00, custo_km: 0.4000}
+        - {ciclo: 1, data_inicio: "2026-11-02", data_fim: "2026-11-08", km: 500.0, litros: 50.00, valor: 200.00, consumo_km_l: 10.00, custo_km: 0.4000}
+
+  - name: item_por_km_para_na_vida_util
+    description: Pneu de R$ 10 para 100 km, com 60 km por dia, aloca R$ 6 e depois só os R$ 4 restantes.
+    model: int_alocacao_por_km
+    given:
+      - input: ref('stg_lancamentos')
+        rows:
+          - {lancamento_id: 7, veiculo_id: 1, data: "2026-11-01", valor: 10, vida_util_km: 100, rateio: por_km}
+      - input: ref('int_km_combustivel_diario')
+        rows:
+          - {veiculo_id: 1, dia: "2026-10-31", km_dia: 60}
+          - {veiculo_id: 1, dia: "2026-11-01", km_dia: 60}
+          - {veiculo_id: 1, dia: "2026-11-02", km_dia: 60}
+          - {veiculo_id: 1, dia: "2026-11-03", km_dia: 60}
+    expect:
+      rows:
+        - {lancamento_id: 7, dia: "2026-11-01", valor_alocado: 6.000000}
+        - {lancamento_id: 7, dia: "2026-11-02", valor_alocado: 4.000000}
