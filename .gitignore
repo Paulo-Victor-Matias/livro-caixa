@@ -17,3 +17,6 @@ data/*
 *.pdf
 .env
 .streamlit/secrets.toml
+
+# id anônimo gerado pelo dbt
+transform/.user.yml
