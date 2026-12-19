@@ -87,3 +87,33 @@ def test_resposta_de_texto_invalida_avisa():
     r = a.Rascunho(intencao="despesa", categoria="Mercado")
     assert a.aplicar_resposta(r, "valor", "cem reais", HOJE) is not None
     assert a.aplicar_resposta(r, "valor", "100", HOJE) is None and r.valor == 100
+
+
+def test_excluir_entende_tipo_e_numero():
+    from livro_caixa.assistente import interpretar
+
+    r = interpretar("excluir último abastecimento")
+    assert (r.intencao, r.alvo, r.alvo_tipo) == ("excluir", None, "Abastecimentos")
+    assert interpretar("apagar #L12").alvo == "L12"
+    assert interpretar("apaga t7").alvo == "T7"
+    assert interpretar("excluir o seguro").categoria == "Seguro"
+
+
+def test_excluir_pergunta_qual_e_confirma():
+    from livro_caixa.assistente import aplicar_resposta, interpretar, proxima_pergunta, resumo
+
+    ctx = {"categorias": {}, "contas": [], "turnos_abertos": []}
+    r = interpretar("excluir abastecimento")
+    p = proxima_pergunta(r, candidatos=[("L5", "⛽ 18/12 · Combustível · R$ 150,00 · #L5")], **ctx)
+    assert p.campo == "alvo" and p.opcoes[0][1] == "L5"
+    aplicar_resposta(r, "alvo", "L5")
+    assert proxima_pergunta(r, candidatos=[("L5", "⛽ 18/12 · Combustível · R$ 150,00 · #L5")], **ctx) is None
+    assert "de vez" in resumo(r)
+
+
+def test_excluir_numero_inexistente_avisa():
+    from livro_caixa.assistente import interpretar, proxima_pergunta
+
+    r = interpretar("excluir #L999")
+    p = proxima_pergunta(r, candidatos=[("L5", "rótulo")], categorias={}, contas=[], turnos_abertos=[])
+    assert p.campo == "alvo" and "L999" in p.texto

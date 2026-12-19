@@ -17,7 +17,10 @@ select
     coalesce(sum(horas) filter (where tem_km), 0)         as horas_com_km,
     coalesce(sum(ganho_total) filter (where tem_km), 0)   as ganho_com_km,
     coalesce(sum(km), 0)                                  as km,
-    coalesce(sum(lucro), 0)                               as lucro
+    coalesce(sum(lucro), 0)                               as lucro,
+    coalesce(sum(custo_combustivel), 0)                   as custo_combustivel,
+    coalesce(sum(custo_desgaste), 0)                      as custo_desgaste,
+    coalesce(sum(custo_fixo) filter (where tem_km), 0)    as custo_fixo
 from t
 group by 1, 2, 3, 4
 {% if not loop.last %}union all{% endif %}

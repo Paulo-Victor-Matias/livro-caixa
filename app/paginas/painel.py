@@ -131,10 +131,23 @@ def pagina():
     k[0].metric("Ganho total", brl(tot["ganho_total"].sum()))
     k[1].metric("Horas", num(tot["horas"].sum()))
     k[2].metric("Km (com odômetro)", num(tot["km"].sum(), 0))
+    tem_km = bool(tot["turnos_com_km"].sum())
+    combustivel, desgaste, fixos = (tot[c].sum() for c in ("custo_combustivel", "custo_desgaste", "custo_fixo"))
+    custos = combustivel + desgaste + fixos
     k = st.columns(3)
-    k[0].metric("Lucro", brl(tot["lucro"].sum()) if tot["turnos_com_km"].sum() else "–")
+    k[0].metric("Lucro", brl(tot["lucro"].sum()) if tem_km else "–")
     k[1].metric("Lucro por hora", brl(razao(tot["lucro"].sum(), tot["horas_com_km"].sum())))
     k[2].metric("Ganho por hora", brl(razao(tot["ganho_total"].sum(), tot["horas"].sum())))
+    k = st.columns(3)
+    k[0].metric("Custos", brl(custos) if tem_km else "–",
+                help="Combustível + desgaste (manutenção e pneus por km) + parte do app nos custos fixos, "
+                     "nos turnos com odômetro.")
+    k[1].metric("Custo por hora", brl(razao(custos, tot["horas_com_km"].sum())))
+    k[2].metric("Custo por km", brl(razao(custos, tot["km"].sum())))
+    if tem_km:
+        st.caption(f"Custos: combustível {brl(combustivel)} · desgaste {brl(desgaste)} · fixos {brl(fixos)} "
+                   f"· ficam com você {pct(razao(tot['lucro'].sum(), tot['ganho_com_km'].sum()))} do que entrou. "
+                   "Detalhes em **Custos e ofensores**.")
 
     abas = st.tabs(["Horário", "Dia", "Categoria", "Distância", "Cascata", "Conferência"])
     formato_turnos = {"turnos": ("Turnos", lambda v: f"{int(v)}"), "horas": ("Horas", num),

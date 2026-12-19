@@ -12,6 +12,8 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Any
 
+from livro_caixa.exclusao import ler_referencia
+
 APPS = ["Uber", "99", "Uber + 99"]
 
 # palavra-chave (sem acento) -> (categoria, tipo). A ordem importa: a primeira que casar vence.
@@ -41,6 +43,7 @@ PALAVRAS_CATEGORIA: list[tuple[str, str, str]] = [
 RE_ABASTECIMENTO = re.compile(r"abasteci|abastecimento|\bposto\b|combustivel|gasolina|etanol|\balcool\b|\blitros?\b")
 RE_INICIAR = re.compile(r"(inici|comec|abrir|abri)\w*\s+(o\s+)?(turno|a rodar|rodar)|^\s*(iniciar|comecar)\s*$|sai pra rodar")
 RE_ENCERRAR = re.compile(r"(encerr|termin|finaliz|fech|acabei)\w*\s+(o\s+)?(turno|de rodar)|^\s*encerrar\s*$")
+RE_EXCLUIR = re.compile(r"\b(exclu|apag|delet|remov|desfaz)\w*")
 RE_RECEITA = re.compile(r"\b(ganhei|recebi|receita|entrou|pix recebido|vendi)\b")
 RE_NUMERO = r"(\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?)"
 
@@ -61,7 +64,7 @@ def numero_br(texto: str) -> float:
 
 @dataclass
 class Rascunho:
-    intencao: str | None = None        # despesa, receita, abastecimento, iniciar_turno, encerrar_turno
+    intencao: str | None = None        # despesa, receita, abastecimento, iniciar_turno, encerrar_turno, excluir
     texto: str = ""
     valor: float | None = None
     data: date | None = None
@@ -84,6 +87,10 @@ class Rascunho:
     promocoes: float | None = None
     qtd_corridas: int | None = None
     qtd_pulada: bool = False
+    alvo: str | None = None            # referência a excluir: L12, T5, C33, P2
+    alvo_rotulo: str | None = None
+    alvo_tipo: str = "Lançamentos e turnos"  # filtro da busca de candidatos (ver exclusao.TIPOS)
+    alvo_invalido: str | None = None
 
 
 @dataclass
@@ -130,6 +137,9 @@ def interpretar(texto: str, hoje: date | None = None) -> Rascunho:
     if re.search(r"\b99\b(?!\s*(reais|,|\.\d))", t) and not re.search(r"\b99\s*(reais|r\$)", t):
         r.app = "Uber + 99" if r.app == "Uber" else "99"
 
+    if RE_EXCLUIR.search(t):
+        return _interpretar_exclusao(r, texto, t)
+
     if RE_ENCERRAR.search(t):
         r.intencao = "encerrar_turno"
         r.ganhos = _apos(sem_datas, r"ganhei|ganho|ganhos|fiz")
@@ -175,6 +185,27 @@ def interpretar(texto: str, hoje: date | None = None) -> Rascunho:
     return r
 
 
+def _interpretar_exclusao(r: Rascunho, texto: str, t: str) -> Rascunho:
+    r.intencao = "excluir"
+    r.data = None  # 'ontem' aqui é filtro de conversa, não data de lançamento
+    if re.search(r"#\s*\d+|#?\b[ltcp]\s*\d+\b|\b(id|numero|n)\s*\d+", t):
+        r.alvo = ler_referencia(re.sub(r"\b(id|numero|n)\s*", "#", t))
+    if RE_ABASTECIMENTO.search(t):
+        r.alvo_tipo = "Abastecimentos"
+    elif re.search(r"\bturno", t):
+        r.alvo_tipo = "Turnos"
+    elif re.search(r"\bcorrida", t):
+        r.alvo_tipo = "Corridas importadas"
+    elif re.search(r"\bpromo", t):
+        r.alvo_tipo = "Promoções importadas"
+    else:
+        for padrao, categoria, _ in PALAVRAS_CATEGORIA:
+            if re.search(padrao, t):
+                r.categoria = categoria
+                break
+    return r
+
+
 def _numero_grande(t: str) -> float | None:
     for m in re.finditer(RE_NUMERO, t):
         v = numero_br(m.group(1))
@@ -197,16 +228,37 @@ def _valor(t: str, excluir: list[float | None] | None = None) -> float | None:
 
 # ------------------------------------------------------------ perguntas -----
 def proxima_pergunta(r: Rascunho, *, categorias: dict[str, tuple[str, str]], contas: list[str],
-                     turnos_abertos: list[tuple[int, str]], hoje: date | None = None) -> Pergunta | None:
+                     turnos_abertos: list[tuple[int, str]], candidatos: list[tuple[str, str]] | None = None,
+                     hoje: date | None = None) -> Pergunta | None:
     """O que ainda falta para salvar, com opções prontas. None = pronto para confirmar.
 
     categorias: nome -> (tipo, rateio_sugerido)
+    candidatos: (referência, rótulo) dos registros que podem ser excluídos (só para intencao='excluir')
     """
     hoje = hoje or date.today()
     if r.intencao is None:
         return Pergunta("intencao", "O que você quer lançar?", [
             ("⛽ Abastecimento", "abastecimento"), ("💸 Gasto", "despesa"), ("💰 Ganho", "receita"),
-            ("🕒 Iniciar turno", "iniciar_turno"), ("🏁 Encerrar turno", "encerrar_turno")], aceita_texto=False)
+            ("🕒 Iniciar turno", "iniciar_turno"), ("🏁 Encerrar turno", "encerrar_turno"),
+            ("🗑️ Excluir um lançamento", "excluir")], aceita_texto=False)
+
+    if r.intencao == "excluir":
+        candidatos = candidatos or []
+        if r.alvo and r.alvo_rotulo is None:
+            achado = dict(candidatos).get(r.alvo)
+            if achado:
+                r.alvo_rotulo = achado
+            else:
+                r.alvo_invalido, r.alvo = r.alvo, None
+        if r.alvo is None:
+            if not candidatos:
+                return Pergunta("intencao", "Não achei registros com isso. Quer lançar outra coisa?", [
+                    ("⛽ Abastecimento", "abastecimento"), ("💸 Gasto", "despesa"), ("💰 Ganho", "receita")],
+                    aceita_texto=False)
+            texto = (f"Não encontrei o #{r.alvo_invalido}. " if r.alvo_invalido else "") + \
+                "Qual destes você quer excluir? (ou digite o número, ex.: L12)"
+            return Pergunta("alvo", texto, [(rot, ref) for ref, rot in candidatos])
+        return None
 
     if r.intencao == "iniciar_turno":
         if r.app is None:
@@ -277,6 +329,12 @@ def proxima_pergunta(r: Rascunho, *, categorias: dict[str, tuple[str, str]], con
 def aplicar_resposta(r: Rascunho, campo: str, valor: Any, hoje: date | None = None) -> str | None:
     """Preenche o campo com a resposta (botão ou texto). Retorna mensagem de erro, se houver."""
     hoje = hoje or date.today()
+    if campo == "alvo":  # botão traz a referência pronta; texto pode vir como '12', '#L12', 't5'
+        ref = ler_referencia(str(valor))
+        if not ref:
+            return "Digite o número do registro, por exemplo L12 ou T5."
+        r.alvo, r.alvo_rotulo, r.alvo_invalido = ref, None, None
+        return None
     if isinstance(valor, str) and campo in ("odometro", "ganhos", "promocoes", "qtd_corridas", "valor", "litros",
                                             "km_rodados", "vida_util_km"):
         m = re.search(RE_NUMERO, valor)
@@ -323,6 +381,8 @@ def resumo(r: Rascunho, hoje: date | None = None) -> str:
     """Texto de confirmação do que vai ser salvo."""
     hoje = hoje or date.today()
     d = (r.data or hoje).strftime("%d/%m/%Y")
+    if r.intencao == "excluir":
+        return f"Excluir **{r.alvo_rotulo}** de vez? Não dá para desfazer."
     if r.intencao == "iniciar_turno":
         odo = f", odômetro {r.odometro:,.0f}".replace(",", ".") if r.odometro else ""
         return f"Iniciar turno na **{r.app}** agora ({datetime.now():%H:%M}){odo}."
@@ -358,35 +418,41 @@ def gravar(engine, r: Rascunho, *, veiculo: str | None, hoje: date | None = None
     hoje = hoje or date.today()
     agora = datetime.now().time().replace(second=0, microsecond=0)
     d = r.data or hoje
+    if r.intencao == "excluir":
+        from livro_caixa import exclusao
+
+        n = exclusao.excluir(engine, [r.alvo])
+        return f"Excluído: {r.alvo_rotulo}. 🗑️" if n else f"O #{r.alvo} já não existia."
     if r.intencao == "iniciar_turno":
         veiculo_id = int(db.consultar(engine, "select id from raw.veiculos where apelido = :a", a=veiculo)["id"].iloc[0])
-        db.inserir(engine, "turnos", {"veiculo_id": veiculo_id, "data": hoje, "app": r.app, "hora_inicio": agora,
-                                      "odometro_inicio": r.odometro})
-        return "Turno iniciado. Bom trabalho! 🚗"
+        id_ = db.inserir(engine, "turnos", {"veiculo_id": veiculo_id, "data": hoje, "app": r.app,
+                                            "hora_inicio": agora, "odometro_inicio": r.odometro})
+        return f"Turno iniciado (#T{id_}). Bom trabalho! 🚗"
     if r.intencao == "encerrar_turno":
         db.atualizar(engine, "turnos", int(r.turno_id), {
             "hora_fim": agora, "odometro_fim": r.odometro, "ganhos_corridas": r.ganhos,
             "promocoes": r.promocoes or 0, "qtd_corridas": r.qtd_corridas})
-        return "Turno encerrado. ✅"
+        return f"Turno encerrado (#T{r.turno_id}). ✅"
     if r.intencao == "abastecimento":
-        db.lancar_abastecimento(engine, veiculo=veiculo, data=d, hora=agora, km_rodados=r.km_rodados,
-                                litros=r.litros, preco_litro=r.preco_litro, valor_pago=r.valor,
-                                tanque_cheio=bool(r.tanque_cheio), conta=r.conta)
-        return "Abastecimento salvo. ⛽"
+        abast = db.lancar_abastecimento(engine, veiculo=veiculo, data=d, hora=agora, km_rodados=r.km_rodados,
+                                        litros=r.litros, preco_litro=r.preco_litro, valor_pago=r.valor,
+                                        tanque_cheio=bool(r.tanque_cheio), conta=r.conta)
+        lanc = db.consultar(engine, "select lancamento_id from raw.abastecimentos where id = :i", i=abast)
+        return f"Abastecimento salvo (#L{int(lanc['lancamento_id'].iloc[0])}). ⛽"
     centro = db.consultar(engine, """select cc.nome from raw.categorias c
                                      join raw.centros_custo cc on cc.id = c.centro_custo_id
                                      where c.nome = :n and c.tipo = :t""", n=r.categoria, t=r.intencao)
     do_carro = not centro.empty and centro["nome"].iloc[0] == "Carro"
-    db.lancar(engine, data=d, descricao=r.texto or r.categoria, valor=r.valor, tipo=r.intencao,
+    id_ = db.lancar(engine, data=d, descricao=r.texto or r.categoria, valor=r.valor, tipo=r.intencao,
               categoria=r.categoria, conta=r.conta, status=r.status or "realizado", rateio=r.rateio,
               competencia_inicio=r.competencia_inicio if r.rateio == "periodo" else None,
               competencia_fim=r.competencia_fim if r.rateio == "periodo" else None,
               vida_util_km=r.vida_util_km, veiculo=veiculo if do_carro else None, origem="chat")
-    return "Lançamento salvo. ✅"
+    return f"Lançamento salvo (#L{id_}). ✅"
 
 
 ROTULOS_INTENCAO = {"abastecimento": "Abastecimento", "despesa": "Gasto", "receita": "Ganho",
-                    "iniciar_turno": "Iniciar turno", "encerrar_turno": "Encerrar turno"}
+                    "iniciar_turno": "Iniciar turno", "encerrar_turno": "Encerrar turno", "excluir": "Excluir"}
 
 
 def entendi(r: Rascunho) -> str | None:
@@ -394,6 +460,11 @@ def entendi(r: Rascunho) -> str | None:
     partes = []
     if r.intencao:
         partes.append(ROTULOS_INTENCAO[r.intencao])
+    if r.intencao == "excluir":
+        if r.alvo:
+            partes.append(f"#{r.alvo}")
+        elif r.alvo_tipo != "Lançamentos e turnos":
+            partes.append(r.alvo_tipo.lower())
     if r.categoria:
         partes.append(r.categoria)
     if r.valor is not None:

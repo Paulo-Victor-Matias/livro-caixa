@@ -39,3 +39,8 @@ models:
     description: Ponto de equilíbrio, piso de aceite, meta de ganho por hora e melhores escolhas da janela recente.
   - name: mart_conferencia
     description: Ganhos lançados nos turnos x relatórios importados, por dia e app.
+  - name: mart_dias_trabalhados
+    description: Um dia trabalhado por linha (horas, ganho, custos, lucro operacional e faixa principal). Base das projeções.
+    columns:
+      - name: data
+        data_tests: [unique, not_null]

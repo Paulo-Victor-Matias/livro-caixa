@@ -11,6 +11,7 @@ on:
 jobs:
   publicar:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     if: ${{ vars.SUPABASE_CONFIGURADO == 'true' }}
     env:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}

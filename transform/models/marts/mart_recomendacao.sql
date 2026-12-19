@@ -52,6 +52,11 @@ select
     ch.lucro_hora,
     ch.ganho_hora,
     b.usa_lucro                                                           as ranking_por_lucro,
+    (select avg(tx.custos_fixos_dia) from {{ ref('int_taxas_custo_diarias') }} tx
+      where tx.dia between current_date - 29 and current_date
+        and tx.veiculo_id = (select min(veiculo_id) from {{ ref('stg_veiculos') }} where ativo)
+    )                                                                     as fixos_dia,
+    par.percentual_fixo_app,
     (select grupo from faixas where valor is not null order by valor desc limit 1)     as melhor_faixa,
     (select grupo from dias where valor is not null order by valor desc limit 1)       as melhor_dia,
     (select grupo from categorias where valor is not null order by valor desc limit 1) as melhor_categoria,

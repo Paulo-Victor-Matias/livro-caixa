@@ -49,6 +49,28 @@ A tela inicial é uma conversa. Você escreve como falaria e o assistente entend
 
 O interpretador (`src/livro_caixa/assistente.py`) usa regras de palavras-chave, sem IA paga: é gratuito, previsível e testado. Antes de salvar, ele mostra um resumo para confirmar.
 
+## Projeções e metas (ciência de dados aplicada)
+
+Cada dia trabalhado vira uma taxa de **lucro operacional por hora** (ganho − combustível − desgaste). A partir delas:
+
+- **Projeção de ganhos**: quanto entra em 5, 10, 20 ou 30 dias de trabalho, ou de hoje até uma data (escolhendo os dias da semana em que vai rodar), já descontando os custos fixos do carro. Mostra o cenário provável e uma faixa conservador–otimista.
+- **Meta mensal**: para R$ 4.000 líquidos, quantas horas e quantos dias rodar. Calcula na média ou "com folga" (80% de chance de bater), simula o mês no ritmo atual e mostra quanto encurta concentrando na faixa horária que mais rende.
+- A incerteza soma a variação entre dias (n·s²) e a dúvida sobre a média com pouco histórico (n²·s²/k), com t de Student, por isso a faixa estreita conforme os turnos se acumulam. Sem odômetro, o custo por hora é estimado pelas corridas (custo por km ÷ (R$/km × ocupação)). Tudo em `src/livro_caixa/projecao.py`, com testes.
+
+| Projeção | Meta |
+|---|---|
+| ![Projeção](docs/projecao.png) | ![Meta](docs/meta.png) |
+
+## Custos e ofensores
+
+Pareto dos gastos por categoria (competência ou caixa, por centro de custo), quantos itens fazem 80% do total, custo por dia e por km, o que mais mudou em relação ao mês anterior (com o mês corrente esticado para o mesmo número de dias) e os maiores lançamentos do período. O painel do motorista também mostra custos, custo por hora e custo por km ao lado do lucro.
+
+![Custos](docs/custos.png)
+
+## Corrigir lançamentos
+
+Todo registro tem um número curto: `L` lançamento, `T` turno, `C` corrida importada, `P` promoção. A página **Buscar e excluir** filtra por texto, tipo, período ou número e exclui com confirmação (o abastecimento leva junto os litros e km). No Lançar rápido: `excluir último abastecimento`, `apagar o seguro` ou `excluir #L12`. As análises são views, então tudo se recalcula na hora.
+
 ## Arquitetura
 
 ```mermaid
@@ -184,7 +206,7 @@ Testes: `TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/postgre
 ## Dados reais e privacidade
 
 - O sistema **não usa login nem senha das plataformas**. Você baixa os relatórios (drivers.uber.com → Ganhos → Relatórios semanais → Baixar o PDF) e faz o upload.
-- O app tem senha (`APP_PASSWORD`).
+- O app tem senha (`APP_PASSWORD`). Depois de entrar, um passe assinado com HMAC-SHA256 fica no endereço (`?acesso=...`) e mantém o acesso por 30 dias (`LOGIN_DIAS`), mesmo recarregando a página. Trocar a senha invalida todos os passes. Não compartilhe o endereço com o passe; o botão **Sair** remove.
 - O repositório tem apenas **dados fictícios** (`src/livro_caixa/exemplo.py`); o `.gitignore` bloqueia PDFs, a pasta `data/` e arquivos de segredo.
 
 ## Decisões de arquitetura

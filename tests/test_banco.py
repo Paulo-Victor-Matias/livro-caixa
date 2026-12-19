@@ -60,3 +60,22 @@ def test_csv_completa_corrida_que_veio_do_pdf(banco_vazio):
     assert db.mesclar_corridas(engine, [{**base, "km": 9.31, "minutos": 13.1}]) == (0, 1)
     c = db.tabela(engine, "corridas")
     assert len(c) == 1 and float(c.iloc[0].km) == 9.31
+
+
+def test_exclusao_busca_e_apaga_abastecimento_junto(banco_vazio):
+    from datetime import date
+
+    from livro_caixa import db, exclusao
+
+    engine, _ = banco_vazio
+    db.inserir(engine, "veiculos", {"apelido": "Carro"})
+    db.lancar_abastecimento(engine, veiculo="Carro", data=date(2026, 12, 18), hora=None, km_rodados=350,
+                            litros=37.5, preco_litro=4.0)
+    db.lancar(engine, data=date(2026, 12, 18), descricao="Seguro anual", valor=2400, tipo="despesa",
+              categoria="Seguro", competencia_inicio=date(2026, 12, 18), competencia_fim=date(2027, 12, 17))
+    achados = exclusao.buscar(engine, tipo="Abastecimentos")
+    assert len(achados) == 1 and achados["origem"].iloc[0] == "Abastecimento"
+    assert len(exclusao.buscar(engine, texto="seguro")) == 1
+    assert exclusao.excluir(engine, achados["ref"].tolist()) == 1
+    assert db.tabela(engine, "abastecimentos").empty and len(db.tabela(engine, "lancamentos")) == 1
+    assert exclusao.ler_referencia("#l12") == "L12" and exclusao.ler_referencia("45") == "L45"

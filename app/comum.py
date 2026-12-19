@@ -3,12 +3,12 @@ from __future__ import annotations
 
 import hmac
 import os
-from datetime import date
+from datetime import date, datetime
 
 import pandas as pd
 import streamlit as st
 
-from livro_caixa import db
+from livro_caixa import acesso, db
 
 APPS = ["Uber", "99", "Uber + 99"]
 
@@ -29,18 +29,51 @@ def engine():
     return e
 
 
+def _dias_login() -> int:
+    try:
+        return int(segredo("LOGIN_DIAS") or acesso.DIAS_PADRAO)
+    except ValueError:
+        return acesso.DIAS_PADRAO
+
+
 def checar_senha() -> bool:
+    """Senha uma vez; depois um passe assinado no endereço mantém o acesso por LOGIN_DIAS (padrão 30)."""
     senha = segredo("APP_PASSWORD")
     if not senha or st.session_state.get("autenticado"):
         return True
+    if acesso.passe_valido(st.query_params.get("acesso"), senha):
+        st.session_state["autenticado"] = True
+        return True
     st.title("Livro-caixa")
-    tentativa = st.text_input("Senha", type="password")
-    if tentativa:
+    with st.form("login"):
+        tentativa = st.text_input("Senha", type="password")
+        lembrar = st.checkbox(f"Manter conectado neste aparelho por {_dias_login()} dias", value=True)
+        entrou = st.form_submit_button("Entrar", type="primary")
+    if entrou:
         if hmac.compare_digest(tentativa, senha):
             st.session_state["autenticado"] = True
+            if lembrar:
+                st.query_params["acesso"] = acesso.criar_passe(senha, _dias_login())
             st.rerun()
         st.error("Senha incorreta.")
     return False
+
+
+def menu_sair() -> None:
+    """Rodapé do menu: até quando o acesso vale e botão de sair."""
+    if not segredo("APP_PASSWORD"):
+        return
+    passe = st.query_params.get("acesso")
+    if passe and "." in passe:
+        try:
+            st.sidebar.caption(f"Conectado até {datetime.fromtimestamp(acesso.validade(passe)):%d/%m/%Y}. "
+                               "Salve este endereço nos favoritos ou na tela inicial.")
+        except (ValueError, OverflowError, OSError):
+            pass
+    if st.sidebar.button("Sair", key="sair"):
+        st.session_state["autenticado"] = False
+        st.query_params.clear()
+        st.rerun()
 
 
 def consultar(sql: str, **params) -> pd.DataFrame:

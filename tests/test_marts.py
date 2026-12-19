@@ -40,3 +40,13 @@ def test_conferencia_zerada_com_dados_consistentes(banco_exemplo):
     engine, _ = banco_exemplo
     dif = db.consultar(engine, "select coalesce(sum(abs(diferenca)), 0) as d from gold.mart_conferencia")["d"].iloc[0]
     assert float(dif) == pytest.approx(0, abs=0.05)
+
+
+def test_dias_trabalhados_bate_com_turnos(banco_exemplo):
+    engine, _ = banco_exemplo
+    r = db.consultar(engine, """
+        select (select sum(ganho_total) from gold.mart_dias_trabalhados) as dias,
+               (select sum(ganho_total) from gold.fct_turnos where encerrado) as turnos,
+               (select count(*) from gold.mart_dias_trabalhados) as n,
+               (select count(distinct data) from gold.fct_turnos where encerrado) as n_turnos""").iloc[0]
+    assert float(r.dias) == pytest.approx(float(r.turnos)) and r.n == r.n_turnos
