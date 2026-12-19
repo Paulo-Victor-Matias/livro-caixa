@@ -8,7 +8,7 @@ import pandas as pd
 import streamlit as st
 from comum import aviso_sem_marts, brl, consultar, marts_prontas, num, pct
 
-from livro_caixa import projecao
+from livro_caixa import projecao, relogio
 
 
 def _fixos_por_dia(rec) -> tuple[float, float]:
@@ -46,7 +46,7 @@ def _escolher_fixos(rec, chave: str) -> tuple[float, str]:
 
 
 def _aba_projecao(h: projecao.Historico, rec, dias_hist: pd.DataFrame) -> None:
-    hoje = date.today()
+    hoje = relogio.hoje()
     modo = st.radio("Projetar", ["Por dias de trabalho", "Até uma data"], horizontal=True)
     c1, c2 = st.columns(2)
     horas_dia = c2.slider("Horas por dia", 1.0, 14.0, float(round(h.horas_dia * 2) / 2), 0.5, format="%.1f h")

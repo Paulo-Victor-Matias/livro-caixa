@@ -69,7 +69,9 @@ Pareto dos gastos por categoria (competência ou caixa, por centro de custo), qu
 
 ## Corrigir lançamentos
 
-Todo registro tem um número curto: `L` lançamento, `T` turno, `C` corrida importada, `P` promoção. A página **Buscar e excluir** filtra por texto, tipo, período ou número e exclui com confirmação (o abastecimento leva junto os litros e km). No Lançar rápido: `excluir último abastecimento`, `apagar o seguro` ou `excluir #L12`. As análises são views, então tudo se recalcula na hora.
+Todo registro tem um número curto: `L` lançamento, `T` turno, `C` corrida importada, `P` promoção. A página **Buscar, corrigir e excluir** filtra por texto, tipo, período ou número e exclui com confirmação (o abastecimento leva junto os litros e km). No Lançar rápido: `excluir último abastecimento`, `apagar o seguro` ou `excluir #L12`. As análises são views, então tudo se recalcula na hora. Marcando um turno só, a mesma página abre um formulário para corrigir data, horários, odômetro e ganhos.
+
+**Fuso horário:** Streamlit Cloud e Supabase rodam em UTC. Todo "agora" e "hoje" do app passa por `livro_caixa/relogio.py` (America/Sao_Paulo, configurável em `FUSO_HORARIO`), e cada conexão com o banco faz `set time zone`, para que o `current_date` das views também seja o de Brasília.
 
 ## Arquitetura
 
@@ -199,7 +201,7 @@ Testes: `TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/postgre
 ## Publicando (Supabase + Streamlit Community Cloud)
 
 1. Crie um projeto no [Supabase](https://supabase.com). Em *Project Settings → Database*, copie a connection string do **Session pooler**.
-2. No GitHub, em *Settings → Secrets and variables → Actions*, cadastre `DATABASE_URL`, `DBT_HOST`, `DBT_USER` e `DBT_PASSWORD`, e a variável `SUPABASE_CONFIGURADO=true`. O workflow **Publicar no Supabase** aplica as migrations e cria as views.
+2. No GitHub, em *Settings → Secrets and variables → Actions*, cadastre `DATABASE_URL`, `DBT_HOST`, `DBT_USER` e `DBT_PASSWORD`, e a variável `SUPABASE_CONFIGURADO=true`. O workflow **Publicar no Supabase** aplica as migrations, recria as views (`dbt run`, uma por vez: em paralelo, a troca de views com `drop ... cascade` pode dar *deadlock* e deixar o app sem análises) e só depois roda os testes (`dbt test`). Testes de dados como consumo improvável ou turno longo demais são avisos: aparecem também na página **Buscar, corrigir e excluir**.
 3. No [Streamlit Community Cloud](https://share.streamlit.io), crie o app apontando para `app/streamlit_app.py` e cole em *Secrets* o conteúdo de `.streamlit/secrets.toml.example` preenchido.
 4. No celular, abra o link e use *Adicionar à tela inicial*.
 

@@ -1,13 +1,13 @@
 """Lançamentos: turno, abastecimento e qualquer receita ou despesa do livro-caixa."""
 from __future__ import annotations
 
-from datetime import date, datetime, time, timedelta
+from datetime import time, timedelta
 
 import pandas as pd
 import streamlit as st
 from comum import APPS, brl, consultar, engine, num, veiculos
 
-from livro_caixa import db
+from livro_caixa import db, relogio
 
 UM_MINUTO = timedelta(minutes=1)
 RATEIOS = {
@@ -19,7 +19,7 @@ RATEIOS = {
 
 
 def _agora() -> time:
-    return datetime.now().time().replace(second=0, microsecond=0)
+    return relogio.hora_atual()
 
 
 def _escolher_veiculo(chave: str) -> int | None:
@@ -46,7 +46,7 @@ def pagina_turno():
 
     if modo == "Iniciar turno":
         with st.form("iniciar", clear_on_submit=True):
-            d = st.date_input("Data", date.today(), format="DD/MM/YYYY")
+            d = st.date_input("Data", relogio.hoje(), format="DD/MM/YYYY")
             app = st.selectbox("App", APPS)
             h = st.time_input("Hora de início", _agora(), step=UM_MINUTO)
             odo = st.number_input("Odômetro de início (km)", min_value=0.0, step=1.0, format="%.0f", value=None)
@@ -81,7 +81,7 @@ def pagina_turno():
     else:
         with st.form("completo", clear_on_submit=True):
             c1, c2 = st.columns(2)
-            d = c1.date_input("Data", date.today(), format="DD/MM/YYYY")
+            d = c1.date_input("Data", relogio.hoje(), format="DD/MM/YYYY")
             app = c2.selectbox("App", APPS)
             hi = c1.time_input("Início", time(6, 0), step=UM_MINUTO)
             hf = c2.time_input("Fim", time(10, 0), step=UM_MINUTO)
@@ -127,7 +127,7 @@ def pagina_abastecimento():
     contas = consultar("select nome from raw.contas order by id")["nome"].tolist()
     with st.form("abastecer", clear_on_submit=True):
         c1, c2 = st.columns(2)
-        d = c1.date_input("Data", date.today(), format="DD/MM/YYYY")
+        d = c1.date_input("Data", relogio.hoje(), format="DD/MM/YYYY")
         h = c2.time_input("Hora", _agora(), step=UM_MINUTO)
         km = c1.number_input("Km rodados desde o último abastecimento", min_value=0.0, step=0.1)
         litros = c2.number_input("Litros", min_value=0.0, step=0.01)
@@ -173,7 +173,7 @@ def pagina_lancamento():
     c1, c2 = st.columns(2)
     descricao = c1.text_input("Descrição", placeholder="Ex.: Seguro 2027, troca de óleo")
     valor = c2.number_input("Valor (R$)", min_value=0.0, step=0.01, format="%.2f")
-    d = c1.date_input("Data do pagamento", date.today(), format="DD/MM/YYYY")
+    d = c1.date_input("Data do pagamento", relogio.hoje(), format="DD/MM/YYYY")
     conta = c2.selectbox("Conta", contas)
     previsto = st.toggle("É uma provisão (ainda não paguei, mas quero considerar no custo)", value=False,
                          help="Ex.: reserva para pneus. Entra na competência, não no caixa.")

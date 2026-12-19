@@ -9,9 +9,10 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from typing import Any
 
+from livro_caixa import relogio
 from livro_caixa.exclusao import ler_referencia
 
 APPS = ["Uber", "99", "Uber + 99"]
@@ -127,7 +128,7 @@ def _apos(t: str, gatilho: str) -> float | None:
 
 def interpretar(texto: str, hoje: date | None = None) -> Rascunho:
     """Extrai da frase tudo o que der. O que faltar, o assistente pergunta depois."""
-    hoje = hoje or date.today()
+    hoje = hoje or relogio.hoje()
     t = sem_acento(texto)
     r = Rascunho(texto=texto.strip(), data=_data_na_frase(t, hoje))
     sem_datas = re.sub(r"\b\d{1,2}/\d{1,2}(/\d{2,4})?\b", " ", t)
@@ -235,7 +236,7 @@ def proxima_pergunta(r: Rascunho, *, categorias: dict[str, tuple[str, str]], con
     categorias: nome -> (tipo, rateio_sugerido)
     candidatos: (referência, rótulo) dos registros que podem ser excluídos (só para intencao='excluir')
     """
-    hoje = hoje or date.today()
+    hoje = hoje or relogio.hoje()
     if r.intencao is None:
         return Pergunta("intencao", "O que você quer lançar?", [
             ("⛽ Abastecimento", "abastecimento"), ("💸 Gasto", "despesa"), ("💰 Ganho", "receita"),
@@ -328,7 +329,7 @@ def proxima_pergunta(r: Rascunho, *, categorias: dict[str, tuple[str, str]], con
 
 def aplicar_resposta(r: Rascunho, campo: str, valor: Any, hoje: date | None = None) -> str | None:
     """Preenche o campo com a resposta (botão ou texto). Retorna mensagem de erro, se houver."""
-    hoje = hoje or date.today()
+    hoje = hoje or relogio.hoje()
     if campo == "alvo":  # botão traz a referência pronta; texto pode vir como '12', '#L12', 't5'
         ref = ler_referencia(str(valor))
         if not ref:
@@ -379,20 +380,20 @@ def brl(v: float | None) -> str:
 
 def resumo(r: Rascunho, hoje: date | None = None) -> str:
     """Texto de confirmação do que vai ser salvo."""
-    hoje = hoje or date.today()
+    hoje = hoje or relogio.hoje()
     d = (r.data or hoje).strftime("%d/%m/%Y")
     if r.intencao == "excluir":
         return f"Excluir **{r.alvo_rotulo}** de vez? Não dá para desfazer."
     if r.intencao == "iniciar_turno":
         odo = f", odômetro {r.odometro:,.0f}".replace(",", ".") if r.odometro else ""
-        return f"Iniciar turno na **{r.app}** agora ({datetime.now():%H:%M}){odo}."
+        return f"Iniciar turno na **{r.app}** agora ({relogio.agora():%H:%M}){odo}."
     if r.intencao == "encerrar_turno":
         partes = [f"ganhos **{brl(r.ganhos)}**", f"promoções {brl(r.promocoes)}"]
         if r.qtd_corridas is not None:
             partes.append(f"{r.qtd_corridas} corridas")
         if r.odometro:
             partes.append(f"odômetro {r.odometro:,.0f}".replace(",", "."))
-        return f"Encerrar turno agora ({datetime.now():%H:%M}): " + ", ".join(partes) + "."
+        return f"Encerrar turno agora ({relogio.agora():%H:%M}): " + ", ".join(partes) + "."
     if r.intencao == "abastecimento":
         cheio = "tanque cheio" if r.tanque_cheio else "parcial"
         litros = f"{r.litros:.2f}".replace(".", ",")
@@ -415,8 +416,8 @@ def gravar(engine, r: Rascunho, *, veiculo: str | None, hoje: date | None = None
     """Salva o rascunho no livro-caixa. Retorna a mensagem de confirmação."""
     from livro_caixa import db
 
-    hoje = hoje or date.today()
-    agora = datetime.now().time().replace(second=0, microsecond=0)
+    hoje = hoje or relogio.hoje()
+    agora = relogio.hora_atual()
     d = r.data or hoje
     if r.intencao == "excluir":
         from livro_caixa import exclusao

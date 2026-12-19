@@ -8,6 +8,8 @@ import pandas as pd
 import streamlit as st
 from comum import aviso_sem_marts, brl, consultar, marts_prontas, num, pct, razao
 
+from livro_caixa import relogio
+
 PERIODOS = ["Mês atual", "Últimos 30 dias", "Últimos 3 meses", "Este ano", "Tudo"]
 
 
@@ -49,7 +51,7 @@ def pagina():
     st.caption("Os maiores gastos primeiro. Em **competência**, o seguro e o IPVA entram um pouco por dia e os "
                "pneus um pouco por km; em **caixa**, no dia em que o dinheiro saiu.")
 
-    hoje = date.today()
+    hoje = relogio.hoje()
     c1, c2, c3 = st.columns(3)
     periodo = c1.selectbox("Período", PERIODOS, index=0)
     centro = c2.selectbox("Centro de custo", ["Carro", "Casa", "Pessoal", "Todos"])
@@ -139,4 +141,4 @@ def pagina():
         top["valor"] = top["valor"].map(brl)
         top.columns = ["Nº", "Data", "Categoria", "Descrição", "Valor", "Status"]
         st.dataframe(top, hide_index=True, width="stretch")
-        st.caption("Algum errado? Exclua em **Buscar e excluir** pelo número.")
+        st.caption("Algum errado? Corrija ou exclua em **Buscar, corrigir e excluir** pelo número.")

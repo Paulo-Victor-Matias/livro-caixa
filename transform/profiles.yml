@@ -10,4 +10,4 @@ livro_caixa:
       dbname: "{{ env_var('DBT_DBNAME', 'livro_caixa') }}"
       schema: analytics
       sslmode: "{{ env_var('DBT_SSLMODE', 'prefer') }}"
-      threads: 4
+      threads: 1

@@ -7,8 +7,10 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.engine import Connection, Engine
+
+from livro_caixa import relogio
 
 MIGRATIONS = Path(__file__).resolve().parents[2] / "database" / "migrations"
 LOCAL_PADRAO = "postgresql+psycopg://postgres:postgres@localhost:5432/livro_caixa"
@@ -22,7 +24,15 @@ def normalizar_url(url: str) -> str:
 
 
 def get_engine(url: str | None = None) -> Engine:
-    return create_engine(normalizar_url(url or os.getenv("DATABASE_URL") or LOCAL_PADRAO), pool_pre_ping=True)
+    engine = create_engine(normalizar_url(url or os.getenv("DATABASE_URL") or LOCAL_PADRAO), pool_pre_ping=True)
+
+    @event.listens_for(engine, "connect")
+    def _fuso(dbapi_conn, _registro):  # current_date e now() das views no fuso do usuário, não em UTC
+        with dbapi_conn.cursor() as cur:
+            cur.execute(f"set time zone '{relogio.FUSO}'")
+        dbapi_conn.commit()
+
+    return engine
 
 
 def migrar(engine: Engine) -> list[str]:
@@ -85,6 +95,19 @@ def atualizar(engine: Engine, tabela_: str, id_: int, valores: dict[str, Any]) -
     sets = ", ".join(f"{c} = :{c}" for c in valores)
     with engine.begin() as conn:
         conn.execute(text(f"update raw.{tabela_} set {sets} where id = :_id"), {**valores, "_id": id_})
+
+
+def atualizar_abastecimento(engine: Engine, lancamento_id: int, *, data: date, hora: time | None,
+                            km_rodados: float, litros: float, preco_litro: float, valor_pago: float,
+                            tanque_cheio: bool) -> None:
+    """Corrige um abastecimento: o lançamento (valor e data) e os litros/km, juntos numa transação."""
+    with engine.begin() as conn:
+        conn.execute(text("update raw.lancamentos set data = :d, valor = :v where id = :i"),
+                     {"d": data, "v": valor_pago, "i": lancamento_id})
+        conn.execute(text("""update raw.abastecimentos set data = :d, hora = :h, km_rodados = :km, litros = :l,
+                                    preco_litro = :p, tanque_cheio = :c where lancamento_id = :i"""),
+                     {"d": data, "h": hora, "km": km_rodados, "l": litros, "p": preco_litro, "c": tanque_cheio,
+                      "i": lancamento_id})
 
 
 def excluir(engine: Engine, tabela_: str, id_: int) -> None:

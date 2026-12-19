@@ -9,7 +9,7 @@ from datetime import date, time, timedelta
 import numpy as np
 from sqlalchemy.engine import Engine
 
-from livro_caixa import db
+from livro_caixa import db, relogio
 
 VEICULO = "Carro principal"
 JANELAS = {"Manhã": ([5, 6, 7], 1.05), "Tarde": ([13, 14], 0.9), "Noite": ([18, 19], 1.15)}
@@ -17,7 +17,7 @@ JANELAS = {"Manhã": ([5, 6, 7], 1.05), "Tarde": ([13, 14], 0.9), "Noite": ([18,
 
 def carregar(engine: Engine, seed: int = 42, dias: int = 75, hoje: date | None = None) -> dict[str, int]:
     rng = np.random.default_rng(seed)
-    hoje = hoje or date.today()
+    hoje = hoje or relogio.hoje()
     inicio = hoje - timedelta(days=dias)
 
     db.inserir(engine, "veiculos", {

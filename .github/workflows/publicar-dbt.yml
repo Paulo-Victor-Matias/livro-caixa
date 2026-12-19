@@ -30,6 +30,11 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - name: Migrations
         run: PYTHONPATH=src python -m livro_caixa migrar
-      - name: dbt build
+      # Primeiro recria todas as views (uma por vez, sem travar umas às outras), depois testa.
+      # Assim um teste vermelho avisa do problema sem deixar o app sem análises.
+      - name: dbt run
         working-directory: transform
-        run: dbt build --profiles-dir .
+        run: dbt run --profiles-dir . || (sleep 10 && dbt run --profiles-dir .)
+      - name: dbt test
+        working-directory: transform
+        run: dbt test --profiles-dir .

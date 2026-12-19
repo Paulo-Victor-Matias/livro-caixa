@@ -141,7 +141,7 @@ def test_buscar_e_excluir_pela_pagina(banco_vazio, monkeypatch):
     from datetime import date
     db.lancar(engine, data=date.today(), descricao="Óleo errado", valor=250, tipo="despesa",
               categoria="Manutenção preventiva", vida_util_km=10000, veiculo="Carro")
-    at.sidebar.radio[0].set_value("🔎 Buscar e excluir").run()
+    at.sidebar.radio[0].set_value("🔎 Buscar, corrigir e excluir").run()
     at.text_input[0].input("óleo").run()
     assert not at.exception and at.dataframe
 
@@ -168,3 +168,88 @@ def test_projecoes_e_custos(banco_exemplo, monkeypatch):
         assert not at.exception
     next(r for r in at.radio if r.label == "Regime").set_value("Caixa").run()
     assert not at.exception
+
+
+def _tela_corrigir_turno(turno_id: int):
+    import sys
+    from pathlib import Path
+
+    raiz = Path(__file__).resolve().parents[1]
+    sys.path[:0] = [str(raiz / "app"), str(raiz / "src")]
+    from paginas.buscar import _editar_turno
+
+    _editar_turno(turno_id)
+
+
+def test_corrigir_hora_de_um_turno(banco_vazio, monkeypatch):
+    from datetime import date, time
+
+    from livro_caixa import db
+
+    engine, _ = _app_com_veiculo(banco_vazio, monkeypatch)
+    tid = db.inserir(engine, "turnos", {"veiculo_id": 1, "data": date(2026, 12, 18), "app": "Uber",
+                                        "hora_inicio": time(14, 5), "hora_fim": time(22, 51),
+                                        "ganhos_corridas": 150, "qtd_corridas": 12})
+    at = AppTest.from_function(_tela_corrigir_turno, args=(tid,), default_timeout=60).run()
+    assert not at.exception
+    at.time_input[1].set_value(time(19, 51))
+    at.button[0].click().run()
+    t = db.consultar(engine, "select hora_inicio, hora_fim, ganhos_corridas from raw.turnos where id = :i", i=tid)
+    assert t["hora_fim"].iloc[0] == time(19, 51) and t["hora_inicio"].iloc[0] == time(14, 5)
+    assert float(t["ganhos_corridas"].iloc[0]) == 150
+
+
+def _tela_editar(funcao: str, id_: int):
+    import sys
+    from pathlib import Path
+
+    raiz = Path(__file__).resolve().parents[1]
+    sys.path[:0] = [str(raiz / "app"), str(raiz / "src")]
+    from paginas import buscar
+
+    getattr(buscar, funcao)(id_)
+
+
+def test_corrigir_abastecimento_e_lancamento(banco_vazio, monkeypatch):
+    from datetime import date
+
+    from livro_caixa import db
+
+    engine, _ = _app_com_veiculo(banco_vazio, monkeypatch)
+    db.lancar_abastecimento(engine, veiculo="Carro", data=date(2026, 12, 18), hora=None, km_rodados=35,
+                            litros=37.5, preco_litro=4.0)
+    lid = int(db.consultar(engine, "select lancamento_id from raw.abastecimentos")["lancamento_id"].iloc[0])
+    at = AppTest.from_function(_tela_editar, args=("_editar_abastecimento", lid), default_timeout=60).run()
+    assert not at.exception
+    at.number_input[0].set_value(350.0)  # km digitado errado: 35 -> 350
+    at.button[0].click().run()
+    assert float(db.consultar(engine, "select km_rodados from raw.abastecimentos")["km_rodados"].iloc[0]) == 350
+
+    sid = db.lancar(engine, data=date(2026, 12, 18), descricao="Seguro", valor=2400, tipo="despesa",
+                    categoria="Seguro", competencia_inicio=date(2026, 12, 18), competencia_fim=date(2027, 12, 17))
+    at = AppTest.from_function(_tela_editar, args=("_editar_lancamento", sid), default_timeout=60).run()
+    assert not at.exception
+    at.number_input[0].set_value(2160.0)
+    at.text_input[0].set_value("Seguro 2027")
+    at.button[0].click().run()
+    r = db.consultar(engine, "select valor, descricao from raw.lancamentos where id = :i", i=sid).iloc[0]
+    assert float(r.valor) == 2160 and r.descricao == "Seguro 2027"
+
+
+def test_view_faltando_mostra_aviso_em_vez_de_erro(banco_exemplo, monkeypatch):
+    from sqlalchemy import text
+
+    engine, url = banco_exemplo
+    monkeypatch.setenv("DATABASE_URL", url.render_as_string(hide_password=False))
+    monkeypatch.delenv("APP_PASSWORD", raising=False)
+    with engine.begin() as conn:
+        conn.execute(text("alter view gold.mart_desempenho_turnos rename to mart_desempenho_turnos_x"))
+    try:
+        at = AppTest.from_file(APP, default_timeout=90).run()
+        for pagina in ("🎯 Painel do motorista", "🔮 Projeções e metas", "🧾 Custos e ofensores"):
+            at.sidebar.radio[0].set_value(pagina).run()
+            assert not at.exception, pagina
+            assert any("Publicar no Supabase" in w.value for w in at.warning), pagina
+    finally:
+        with engine.begin() as conn:
+            conn.execute(text("alter view gold.mart_desempenho_turnos_x rename to mart_desempenho_turnos"))
