@@ -130,18 +130,39 @@ VIEWS_GOLD = ("fct_turnos", "fct_corridas", "fct_competencia_diaria", "fct_caixa
               "mart_recomendacao", "mart_conferencia", "mart_dias_trabalhados")
 
 
+# Colunas que só existem na versão atual das views: se faltarem, o banco está com as views de uma
+# publicação anterior (ex.: rodou de novo um workflow antigo) e as telas quebrariam.
+COLUNAS_VERSAO_ATUAL = {"mart_recomendacao": ("recusar_km", "boa_meta_km", "custo_km_fixo"),
+                        "fct_turnos": ("fixos_km",)}
+
+
 def views_faltando() -> list[str]:
     existem = set(consultar("select table_name from information_schema.views where table_schema = 'gold'")
                   ["table_name"])
     return [v for v in VIEWS_GOLD if v not in existem]
 
 
+def views_desatualizadas() -> list[str]:
+    colunas = consultar("""select table_name, column_name from information_schema.columns
+                           where table_schema = 'gold' and table_name = any(:nomes)""",
+                        nomes=list(COLUNAS_VERSAO_ATUAL))
+    tem = set(zip(colunas["table_name"], colunas["column_name"], strict=True))
+    return [v for v, cols in COLUNAS_VERSAO_ATUAL.items()
+            if any((v, c) not in tem for c in cols) and any(t == v for t, _ in tem)]
+
+
 def marts_prontas() -> bool:
-    """Todas as views do dbt existem? Se faltar alguma, a página mostra o aviso em vez de quebrar."""
-    return not views_faltando()
+    """As views do dbt existem e são da versão atual? Senão a página mostra o aviso em vez de quebrar."""
+    return not views_faltando() and not views_desatualizadas()
 
 
 def aviso_sem_marts():
+    if not views_faltando() and views_desatualizadas():
+        st.warning("As análises no banco são de uma versão anterior do app. No GitHub, abra **Actions → Publicar "
+                   "no Supabase**, clique em **Run workflow** (branch *main*) e confirme. Não use *Re-run* de uma "
+                   "execução antiga: ele publica a versão antiga. Quando ficar verde, recarregue a página. "
+                   "Os lançamentos continuam funcionando normalmente.")
+        return
     faltando = views_faltando()
     if len(faltando) == len(VIEWS_GOLD):
         st.warning("As views de análise ainda não foram criadas. Rode `dbt build` na pasta `transform` "

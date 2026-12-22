@@ -333,3 +333,27 @@ def test_parcela_do_financiamento_dura_um_mes(banco_vazio, monkeypatch):
     hoje = relogio.hoje()
     assert r.rateio == "periodo" and r.competencia_inicio == hoje
     assert 27 <= (r.competencia_fim - hoje).days <= 30 and r.competencia_fim < hoje + timedelta(days=31)
+
+
+def test_views_de_versao_antiga_mostram_aviso_em_vez_de_erro(banco_exemplo, monkeypatch):
+    """Rodar de novo um workflow antigo publica views sem as colunas novas: o app avisa, não quebra."""
+    from sqlalchemy import text
+
+    engine, url = banco_exemplo
+    monkeypatch.setenv("DATABASE_URL", url.render_as_string(hide_password=False))
+    monkeypatch.delenv("APP_PASSWORD", raising=False)
+    with engine.begin() as conn:
+        conn.execute(text("alter view gold.mart_recomendacao rename to mart_recomendacao_atual"))
+        conn.execute(text("create view gold.mart_recomendacao as "
+                          "select custo_km_total, piso_km, boa_km from gold.mart_recomendacao_atual"))
+    try:
+        at = AppTest.from_file(APP, default_timeout=90).run()
+        assert not at.exception  # tela Hoje
+        for sub in ("desempenho", "custos", "metas"):
+            abrir(at, "painel", sub)
+            assert not at.exception, sub
+            assert any("versão anterior" in w.value for w in at.warning), sub
+    finally:
+        with engine.begin() as conn:
+            conn.execute(text("drop view gold.mart_recomendacao"))
+            conn.execute(text("alter view gold.mart_recomendacao_atual rename to mart_recomendacao"))

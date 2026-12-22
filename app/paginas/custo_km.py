@@ -15,7 +15,9 @@ def recomendacao():
         rec = consultar("select * from gold.mart_recomendacao")
     except Exception:  # views ainda não publicadas
         return None
-    return None if rec.empty or pd.isna(rec["piso_km"].iloc[0]) else rec.iloc[0]
+    if rec.empty or "recusar_km" not in rec.columns or pd.isna(rec["piso_km"].iloc[0]):
+        return None  # sem dados ou views de uma versão anterior (a página avisa)
+    return rec.iloc[0]
 
 
 def _r(v) -> str:
