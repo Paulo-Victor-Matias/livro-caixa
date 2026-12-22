@@ -1,4 +1,4 @@
-"""Conexão, acesso e formatação compartilhados pelas páginas."""
+"""Conexão, acesso, navegação e formatação compartilhados pelas telas."""
 from __future__ import annotations
 
 import hmac
@@ -11,6 +11,7 @@ import streamlit as st
 from livro_caixa import acesso, db, relogio
 
 APPS = ["Uber", "99", "Uber + 99"]
+CENTRO = "Carro"  # o app é só para o trabalho com o carro; outros centros ficam fora das telas
 
 
 def segredo(nome: str) -> str | None:
@@ -59,21 +60,65 @@ def checar_senha() -> bool:
     return False
 
 
-def menu_sair() -> None:
-    """Rodapé do menu: até quando o acesso vale e botão de sair."""
+def sair() -> None:
+    """Até quando o acesso vale e botão de sair (fica em Mais)."""
     if not segredo("APP_PASSWORD"):
         return
     passe = st.query_params.get("acesso")
     if passe and "." in passe:
         try:
-            st.sidebar.caption(f"Conectado até {datetime.fromtimestamp(acesso.validade(passe)):%d/%m/%Y}. "
-                               "Salve este endereço nos favoritos ou na tela inicial.")
+            st.caption(f"Conectado até {datetime.fromtimestamp(acesso.validade(passe)):%d/%m/%Y}. "
+                       "Salve o endereço nos favoritos ou na tela inicial do celular.")
         except (ValueError, OverflowError, OSError):
             pass
-    if st.sidebar.button("Sair", key="sair"):
+    if st.button("Sair", key="sair"):
         st.session_state["autenticado"] = False
         st.query_params.clear()
         st.rerun()
+
+
+# ---------------------------------------------------------------- navegação --
+def abas(chave: str, opcoes: dict[str, str]) -> str:
+    """Barra de abas de um toque. O valor vai para o endereço (?chave=...), então recarregar mantém a tela."""
+    if st.session_state.get(chave) not in opcoes:
+        do_endereco = st.query_params.get(chave)
+        st.session_state[chave] = do_endereco if do_endereco in opcoes else next(iter(opcoes))
+    return st.segmented_control(chave, list(opcoes), format_func=opcoes.get, key=chave, required=True,
+                                bind="query-params", label_visibility="collapsed", width="stretch")
+
+
+def ir(aba: str, **subabas: str) -> None:
+    """Callback de botão: troca de aba (e sub-aba) sem precisar do menu."""
+    st.session_state["aba"] = aba
+    for chave, valor in subabas.items():
+        st.session_state[chave] = valor
+
+
+def estilo() -> None:
+    """Visual de app de celular: sem menu lateral, pouca margem, títulos menores, botões altos."""
+    st.html("""<style>
+      [data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"],
+      [data-testid="stExpandSidebarButton"], header[data-testid="stHeader"] { display: none !important; }
+      .block-container { padding-top: .6rem !important; padding-bottom: 6rem; }
+      h1 { font-size: 1.45rem !important; padding-top: .4rem !important; }
+      h2, h3 { font-size: 1.15rem !important; }
+      .stButton button, .stFormSubmitButton button { min-height: 2.9rem; }
+      /* colunas lado a lado também no celular (o padrão do Streamlit empilha) */
+      [data-testid="stHorizontalBlock"] { flex-wrap: nowrap !important; gap: .5rem !important; }
+      [data-testid="stColumn"], [data-testid="column"] { min-width: 0 !important; width: auto !important;
+                                                          flex: 1 1 0 !important; }
+      [data-testid="stMetricValue"] { font-size: 1.25rem; }
+      [data-testid="stMetricLabel"] p { font-size: .8rem; }
+      [data-testid="stMetricDelta"] { font-size: .75rem; }
+      /* abas: uma linha só, compactas; a principal fica presa no topo ao rolar */
+      [data-testid="stButtonGroup"] [role="radiogroup"] { flex-wrap: nowrap !important; }
+      [data-testid="stButtonGroup"] [role="radiogroup"] button { min-width: 0 !important; flex: 1 1 0 !important;
+          padding: .35rem .15rem !important; white-space: nowrap; }
+      [data-testid="stButtonGroup"] [role="radiogroup"] button p { font-size: .82rem !important;
+          overflow: hidden; text-overflow: ellipsis; }
+      .st-key-aba { position: sticky; top: 0; z-index: 99; background: var(--background-color, white);
+                    padding: .35rem 0; }
+    </style>""")
 
 
 def consultar(sql: str, **params) -> pd.DataFrame:

@@ -1,4 +1,4 @@
-"""Lançamentos: turno, abastecimento e qualquer receita ou despesa do livro-caixa."""
+"""Lançamentos do motorista: turno, abastecimento, despesas do carro e ganhos extras."""
 from __future__ import annotations
 
 from datetime import time, timedelta
@@ -25,7 +25,7 @@ def _agora() -> time:
 def _escolher_veiculo(chave: str) -> int | None:
     v = veiculos()
     if v.empty:
-        st.warning("Cadastre o veículo em **Veículo e ajustes** primeiro.")
+        st.warning("Cadastre o carro em **Mais → Carro e ajustes** primeiro.")
         return None
     if len(v) == 1:
         return int(v["id"].iloc[0])
@@ -41,16 +41,22 @@ def pagina_turno():
     if veiculo_id is None:
         return
     abertos = consultar("select * from raw.turnos where hora_fim is null order by data desc, hora_inicio desc")
-    modo = st.radio("O que você quer fazer?", ["Iniciar turno", "Encerrar turno", "Lançar turno completo"],
-                    horizontal=True, index=1 if not abertos.empty else 0)
+    if st.session_state.get("modo_turno_aberto") != (not abertos.empty):  # abre na ação que faz sentido agora
+        st.session_state["modo_turno"] = "Encerrar turno" if not abertos.empty else "Iniciar turno"
+        st.session_state["modo_turno_aberto"] = not abertos.empty
+    modo = st.segmented_control("O que você quer fazer?", ["Iniciar turno", "Encerrar turno", "Turno completo"],
+                                key="modo_turno", required=True, width="stretch", label_visibility="collapsed")
+    ultimo_odo = consultar("select max(greatest(odometro_inicio, odometro_fim)) as km from raw.turnos")["km"].iloc[0]
+    ultimo_odo = float(ultimo_odo) if pd.notna(ultimo_odo) else None
 
     if modo == "Iniciar turno":
         with st.form("iniciar", clear_on_submit=True):
             d = st.date_input("Data", relogio.hoje(), format="DD/MM/YYYY")
             app = st.selectbox("App", APPS)
             h = st.time_input("Hora de início", _agora(), step=UM_MINUTO)
-            odo = st.number_input("Odômetro de início (km)", min_value=0.0, step=1.0, format="%.0f", value=None)
-            if st.form_submit_button("Iniciar", type="primary", width="stretch"):
+            odo = st.number_input("Odômetro de início (km)", min_value=0.0, step=1.0, format="%.0f", value=ultimo_odo,
+                                  help="Já vem com o último odômetro anotado. Confira no painel do carro.")
+            if st.form_submit_button("▶️ Iniciar", type="primary", width="stretch"):
                 db.inserir(e, "turnos", {"veiculo_id": veiculo_id, "data": d, "app": app, "hora_inicio": h,
                                          "odometro_inicio": odo})
                 st.success("Turno iniciado. Bom trabalho!")
@@ -68,7 +74,7 @@ def pagina_turno():
                 promo = st.number_input("Promoções e bônus (R$)", min_value=0.0, step=0.01, format="%.2f")
                 n = st.number_input("Quantidade de corridas", min_value=0, step=1)
                 obs = st.text_input("Observações")
-                if st.form_submit_button("Encerrar", type="primary", width="stretch"):
+                if st.form_submit_button("🏁 Encerrar", type="primary", width="stretch"):
                     inicio = abertos.set_index("id").loc[opcoes[escolha], "odometro_inicio"]
                     if odo is not None and pd.notna(inicio) and odo <= inicio:
                         st.error(f"O odômetro de fim precisa ser maior que o de início ({num(inicio, 0)}).")
@@ -103,16 +109,16 @@ def pagina_turno():
 
     st.subheader("Últimos turnos")
     try:
-        ult = consultar("select turno_id, data, app, horas, km, ganho_total, lucro, lucro_hora from gold.fct_turnos "
-                        "order by data desc, hora_inicio desc limit 15")
+        ult = consultar("""select 'T' || turno_id as "Nº", data, app as "App", horas, km, ganho_total, lucro_hora
+                           from gold.fct_turnos order by data desc, hora_inicio desc limit 15""")
     except Exception:
-        ult = consultar("select id as turno_id, data, app, ganhos_corridas from raw.turnos order by data desc limit 15")
-    for c in ("ganho_total", "lucro", "lucro_hora"):
-        if c in ult:
-            ult[c] = ult[c].map(brl)
-    if "horas" in ult:
-        ult["horas"] = ult["horas"].map(num)
-    st.dataframe(ult, hide_index=True, width="stretch")
+        ult = consultar("""select 'T' || id as "Nº", data, app as "App", null::numeric as horas, null::numeric as km,
+                                  ganhos_corridas + promocoes as ganho_total, null::numeric as lucro_hora
+                           from raw.turnos order by data desc limit 15""")
+    st.dataframe(pd.DataFrame({
+        "Nº": ult["Nº"], "Data": ult["data"].map(lambda d: d.strftime("%d/%m")), "App": ult["App"],
+        "Horas": ult["horas"].map(num), "Km": ult["km"].map(lambda v: num(v, 0)), "Ganho": ult["ganho_total"].map(brl),
+        "Lucro/h": ult["lucro_hora"].map(brl)}), hide_index=True, width="stretch")
 
 
 # --------------------------------------------------------- abastecimento ----
@@ -155,59 +161,86 @@ def pagina_abastecimento():
 
 
 # ------------------------------------------------------------ lançamento ----
-def pagina_lancamento():
-    st.title("💸 Receita ou despesa")
+NOVA = "➕ Criar categoria nova"
+GRUPOS_DESPESA = ["Manutenção e pneus", "Seguro e documentos", "Financiamento", "Outros do carro"]
+
+
+def pagina_gasto(tipo: str = "despesa"):
+    """Despesa do carro ou ganho extra. Abastecimento e ganhos das corridas têm telas próprias."""
     e = engine()
-    st.caption("Tudo que entra ou sai de dinheiro: do seguro do carro à conta de luz. "
-               "Abastecimentos e ganhos dos apps têm páginas próprias.")
-    tipo = st.radio("Tipo", ["despesa", "receita"], horizontal=True, format_func=str.capitalize)
-    cats = consultar("""select c.nome, c.rateio_sugerido, cc.nome as centro from raw.categorias c
-                        join raw.centros_custo cc on cc.id = c.centro_custo_id where c.tipo = :t
-                        order by cc.id, c.nome""", t=tipo)
-    if tipo == "despesa":
+    despesa = tipo == "despesa"
+    st.title("💸 Despesa do carro" if despesa else "💰 Ganho extra")
+    st.caption("Óleo, pneu, seguro, lavagem, lanche no turno... Abastecimento tem a aba própria."
+               if despesa else "Gorjeta, bônus fora do turno, venda de algo do carro. "
+                               "Os ganhos das corridas entram ao encerrar o turno.")
+    cats = db.categorias(e, tipo)
+    if despesa:
         cats = cats[cats["nome"] != "Combustível"]
-    rotulos = {f"{r.centro} · {r.nome}": r for r in cats.itertuples()}
-    escolha = rotulos[st.selectbox("Categoria", list(rotulos))]
+    por_nome = {r.nome: r for r in cats.itertuples()}
+    escolha = st.selectbox("Categoria", [*por_nome, NOVA], key=f"cat_{tipo}")
+    nova_nome = nova_grupo = None
+    if escolha == NOVA:
+        c1, c2 = st.columns(2)
+        nova_nome = c1.text_input("Nome da categoria", placeholder="Ex.: Uber Shop, Capa de banco, Seguro APP",
+                                  key=f"nova_{tipo}")
+        if despesa:
+            nova_grupo = c2.selectbox("Entra em qual grupo?", GRUPOS_DESPESA, index=3, key=f"grupo_{tipo}")
     contas = consultar("select nome from raw.contas order by id")["nome"].tolist()
 
     c1, c2 = st.columns(2)
-    descricao = c1.text_input("Descrição", placeholder="Ex.: Seguro 2027, troca de óleo")
-    valor = c2.number_input("Valor (R$)", min_value=0.0, step=0.01, format="%.2f")
-    d = c1.date_input("Data do pagamento", relogio.hoje(), format="DD/MM/YYYY")
-    conta = c2.selectbox("Conta", contas)
-    previsto = st.toggle("É uma provisão (ainda não paguei, mas quero considerar no custo)", value=False,
-                         help="Ex.: reserva para pneus. Entra na competência, não no caixa.")
+    valor = c1.number_input("Valor (R$)", min_value=0.0, step=0.01, format="%.2f", key=f"valor_{tipo}")
+    d = c2.date_input("Data", relogio.hoje(), format="DD/MM/YYYY", key=f"data_{tipo}")
+    descricao = c1.text_input("Descrição (opcional)", placeholder="Ex.: troca de óleo 5W30", key=f"desc_{tipo}")
+    conta = c2.selectbox("Pago com" if despesa else "Recebido em", contas, key=f"conta_{tipo}")
 
-    rateio = escolha.rateio_sugerido if tipo == "despesa" else "na_data"
-    if tipo == "despesa":
+    rateio, ini, fim, vida, previsto = "na_data", None, None, None, False
+    if despesa:
+        sugerido = por_nome[escolha].rateio_sugerido if escolha in por_nome else "na_data"
         opcoes = [r for r in RATEIOS if r != "consumo"]
-        rateio = st.selectbox("Como esse custo se distribui no tempo?", opcoes,
-                              index=opcoes.index(rateio) if rateio in opcoes else 0, format_func=RATEIOS.get)
-    ini = fim = vida = None
-    if rateio == "periodo":
-        c1, c2 = st.columns(2)
-        ini = c1.date_input("Vale de", d, format="DD/MM/YYYY")
-        fim = c2.date_input("Até", d + timedelta(days=364), format="DD/MM/YYYY")
-    elif rateio == "por_km":
-        vida = st.number_input("Vida útil (km)", min_value=0.0, step=1000.0, value=10_000.0)
+        rateio = st.selectbox("Como esse custo entra na conta?", opcoes,
+                              index=opcoes.index(sugerido) if sugerido in opcoes else 0, format_func=RATEIOS.get,
+                              key=f"rateio_{tipo}_{escolha}")
+        if rateio == "periodo":
+            c1, c2 = st.columns(2)
+            ini = c1.date_input("Vale de", d, format="DD/MM/YYYY", key="ini_gasto")
+            fim = c2.date_input("Até", d + timedelta(days=364), format="DD/MM/YYYY", key="fim_gasto")
+        elif rateio == "por_km":
+            vida = st.number_input("Dura quantos km", min_value=0.0, step=1000.0, value=10_000.0, key="vida_gasto")
+        previsto = st.toggle("É uma reserva (ainda não paguei, mas quero contar no custo)", value=False,
+                             help="Ex.: guardar para os pneus. Entra no custo por km, não no caixa.",
+                             key="previsto_gasto")
 
     veic = veiculos()
-    if st.button("Salvar lançamento", type="primary", width="stretch"):
-        if not valor or not descricao:
-            st.error("Informe descrição e valor.")
-        elif rateio == "por_km" and veic.empty:
-            st.error("Cadastre o veículo antes de lançar custos por km.")
-        elif rateio == "periodo" and fim < ini:
+    if st.button("Salvar", type="primary", width="stretch", key=f"salvar_{tipo}"):
+        if not valor:
+            st.error("Informe o valor.")
+            return
+        if escolha == NOVA and not (nova_nome or "").strip():
+            st.error("Dê um nome para a categoria nova.")
+            return
+        if rateio == "por_km" and veic.empty:
+            st.error("Cadastre o carro antes de lançar custos por km.")
+            return
+        if rateio == "periodo" and fim < ini:
             st.error("A data final precisa ser depois da inicial.")
-        else:
-            db.lancar(e, data=d, descricao=descricao, valor=valor, tipo=tipo, categoria=escolha.nome, conta=conta,
-                      veiculo=veic["apelido"].iloc[0] if escolha.centro == "Carro" and not veic.empty else None,
-                      status="previsto" if previsto else "realizado", rateio=rateio,
-                      competencia_inicio=ini, competencia_fim=fim, vida_util_km=vida)
-            st.success("Lançamento salvo.")
+            return
+        categoria = escolha
+        if escolha == NOVA:
+            db.criar_categoria(e, nova_nome, tipo, rateio=rateio, grupo=nova_grupo)
+            categoria = " ".join(nova_nome.split())
+            categoria = db.consultar(e, "select nome from raw.categorias where lower(nome) = lower(:n) and tipo = :t",
+                                     n=categoria, t=tipo)["nome"].iloc[0]
+        id_ = db.lancar(e, data=d, descricao=(descricao or categoria).strip(), valor=valor, tipo=tipo,
+                        categoria=categoria, conta=conta,
+                        veiculo=veic["apelido"].iloc[0] if not veic.empty else None,
+                        status="previsto" if previsto else "realizado", rateio=rateio,
+                        competencia_inicio=ini, competencia_fim=fim, vida_util_km=vida)
+        st.success(f"Salvo (#L{id_}) em {categoria}.")
 
     st.subheader("Últimos lançamentos")
-    ult = consultar("""select l.id, l.data, l.descricao, c.nome as categoria, l.valor, l.tipo, l.rateio, l.status
-                       from raw.lancamentos l join raw.categorias c on c.id = l.categoria_id
-                       order by l.id desc limit 20""")
-    st.dataframe(ult.assign(valor=ult["valor"].map(brl)), hide_index=True, width="stretch")
+    ult = consultar("""select 'L' || l.id as "Nº", l.data as "Data", c.nome as "Categoria", l.descricao as "Descrição",
+                              l.valor as "Valor" from raw.lancamentos l join raw.categorias c on c.id = l.categoria_id
+                       where l.tipo = :t and c.ativo and c.nome <> 'Combustível'
+                       order by l.id desc limit 15""", t=tipo)
+    ult["Data"] = ult["Data"].map(lambda x: x.strftime("%d/%m"))
+    st.dataframe(ult.assign(Valor=ult["Valor"].map(brl)), hide_index=True, width="stretch")

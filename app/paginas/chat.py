@@ -4,9 +4,9 @@ from __future__ import annotations
 import streamlit as st
 from comum import consultar, engine, veiculos
 
-from livro_caixa import assistente, exclusao
+from livro_caixa import assistente, db, exclusao
 
-EXEMPLOS = ("abasteci 150, 38 litros, rodei 350 km · paguei 250 de óleo · seguro 2400 · "
+EXEMPLOS = ("abasteci 150, 38 litros, rodei 350 km · paguei 250 de óleo · lanche 18 · gorjeta 10 · "
             "iniciar turno uber 52310 · encerrar turno 52420 ganhei 180 promo 20 e 14 corridas · "
             "excluir último abastecimento · apagar #L12")
 
@@ -16,7 +16,7 @@ def _dizer(papel: str, texto: str) -> None:
 
 
 def _contexto():
-    cats = consultar("select nome, tipo, rateio_sugerido from raw.categorias order by id")
+    cats = db.categorias(engine())
     abertos = consultar("select id, data, app, hora_inicio from raw.turnos where hora_fim is null order by id")
     return {
         "categorias": {r.nome: (r.tipo, r.rateio_sugerido) for r in cats.itertuples()},
@@ -56,9 +56,13 @@ def _cancelar() -> None:
     _dizer("assistant", "Cancelado. Pode mandar outro lançamento.")
 
 
-def pagina():
-    st.title("💬 Lançar rápido")
-    st.caption(f"Escreva do seu jeito. Exemplos: {EXEMPLOS}")
+def pagina(compacto: bool = False):
+    if compacto:
+        st.markdown("**💬 Lançar rápido** · escreva do seu jeito na caixa lá embaixo")
+        st.caption(f"Ex.: {EXEMPLOS}")
+    else:
+        st.title("💬 Lançar rápido")
+        st.caption(f"Escreva do seu jeito. Exemplos: {EXEMPLOS}")
     st.session_state.setdefault("chat", [])
     st.session_state.setdefault("rascunho", None)
 
@@ -76,7 +80,7 @@ def pagina():
         precisa_veiculo = r.intencao in ("abastecimento", "iniciar_turno") or r.vida_util_km is not None
         if precisa_veiculo and veiculo is None:
             with st.chat_message("assistant"):
-                st.warning("Cadastre o veículo em **Veículo e ajustes** antes.")
+                st.warning("Cadastre o carro em **Mais → Carro e ajustes** antes.")
             st.session_state.rascunho = None
             r = None
     if r is not None:
@@ -107,7 +111,7 @@ def pagina():
                 if st.button("Cancelar", key="cancelar_pergunta"):
                     _cancelar()
                     st.rerun()
-    else:
+    elif not compacto:
         st.write("Ou toque em um atalho:")
         atalhos = [("⛽ Abasteci", "abastecimento"), ("💸 Gasto", "despesa"), ("💰 Ganho", "receita"),
                    ("🕒 Iniciar turno", "iniciar_turno"), ("🏁 Encerrar turno", "encerrar_turno"),

@@ -1,21 +1,31 @@
-# 📒 Livro-caixa
+# 🚗 Livro-caixa do motorista
 
-**Finanças pessoais em regime de competência, com um módulo para motoristas de aplicativo.**
+**Controle de turnos, custos e lucro para quem roda de Uber e 99, em regime de competência.**
 
 Quanto sobra de verdade rodando de Uber e 99, quando entram na conta o seguro, o IPVA, os pneus, a depreciação do carro e a parte que o app fica de cada corrida? Este projeto responde com dados, com cada custo aberto item por item:
 
 - Qual o **R$/km mínimo** para aceitar uma corrida?
 - **UberX ou Prioridade**: qual paga mais por hora?
 - Qual **horário** e **dia da semana** dão mais lucro por hora?
-- Qual o **resultado do mês** no caixa e na competência, separando carro, casa e pessoal?
+- Qual o **resultado do mês** no caixa e na competência?
 
 > Projeto de portfólio em engenharia de dados, construído a partir de um problema real: a minha rotina como motorista de aplicativo em Uberlândia/MG, somada à formação em Gestão Financeira.
 
-| Lançar rápido (conversa) | Painel do motorista | Resultado do mês |
+| Hoje (celular) | Painel (celular) | Lançar rápido (conversa) |
 |---|---|---|
-| ![Lançar rápido](docs/chat.png) | ![Painel](docs/painel.png) | ![Resultado](docs/resultado.png) |
+| ![Hoje](docs/hoje.png) | ![Painel](docs/painel_celular.png) | ![Lançar rápido](docs/chat.png) |
 
 *Imagens geradas com os dados fictícios do projeto.*
+
+## Feito para usar no celular, entre uma corrida e outra
+
+- **Cinco abas fixas no topo**, um toque só: 🏠 Hoje · 🕒 Turno · ⛽ Gastos · 📊 Painel · ☰ Mais. A aba atual fica no endereço (`?aba=painel`), então recarregar a página mantém onde você estava.
+- **Hoje** é o painel de bordo: turno aberto (desde quando, odômetro), ganho de hoje, da semana e do mês, a faixa de **R$/km para recusar, aceitar ou comemorar** a corrida e o lançamento por conversa.
+- **Turno** abre já na ação que faz sentido (encerrar, se há turno aberto) e sugere o último odômetro anotado.
+- **Gastos**: abastecimento, despesas do carro e ganhos extras (gorjeta, bônus). As categorias mais usadas aparecem primeiro, e dá para **criar categorias com o nome que quiser** (ex.: "Uber Shop"), que o Lançar rápido passa a reconhecer.
+- **Painel**: desempenho, custos, metas e resultado do mês. **Mais**: corrigir ou excluir registros, importar relatórios e ajustes do carro.
+
+O banco ainda tem centro de custo (migration `003_foco_motorista.sql` deixou só o *Carro*), o que mantém aberta a porta para um módulo de finanças da família no futuro sem misturar com o app de trabalho.
 
 ## O problema que este projeto resolve
 

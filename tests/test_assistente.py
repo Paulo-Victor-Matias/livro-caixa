@@ -6,7 +6,8 @@ from livro_caixa import assistente as a
 
 HOJE = date(2026, 12, 18)
 CATEGORIAS = {"Combustível": ("despesa", "consumo"), "Seguro": ("despesa", "periodo"),
-              "Pneus": ("despesa", "por_km"), "Mercado": ("despesa", "na_data"), "Salário": ("receita", "na_data")}
+              "Pneus": ("despesa", "por_km"), "Alimentação no turno": ("despesa", "na_data"),
+              "Gorjetas": ("receita", "na_data"), "Uber Shop": ("despesa", "na_data")}
 CONTAS = ["Conta corrente", "Cartão de crédito"]
 
 
@@ -62,8 +63,8 @@ def test_sem_categoria_pergunta_tipo_e_depois_categoria():
 
 
 def test_ganho_reconhece_receita():
-    r = a.interpretar("recebi 500 de salário", HOJE)
-    assert (r.intencao, r.categoria, r.valor) == ("receita", "Salário", 500)
+    r = a.interpretar("recebi 15 de gorjeta", HOJE)
+    assert (r.intencao, r.categoria, r.valor) == ("receita", "Gorjetas", 15)
 
 
 def test_iniciar_turno_com_odometro():
@@ -84,7 +85,7 @@ def test_encerrar_sem_turno_aberto_oferece_iniciar():
 
 
 def test_resposta_de_texto_invalida_avisa():
-    r = a.Rascunho(intencao="despesa", categoria="Mercado")
+    r = a.Rascunho(intencao="despesa", categoria="Alimentação no turno")
     assert a.aplicar_resposta(r, "valor", "cem reais", HOJE) is not None
     assert a.aplicar_resposta(r, "valor", "100", HOJE) is None and r.valor == 100
 
@@ -117,3 +118,21 @@ def test_excluir_numero_inexistente_avisa():
     r = interpretar("excluir #L999")
     p = proxima_pergunta(r, candidatos=[("L5", "rótulo")], categorias={}, contas=[], turnos_abertos=[])
     assert p.campo == "alvo" and "L999" in p.texto
+
+
+def test_categoria_criada_por_voce_e_reconhecida():
+    r = a.interpretar("uber shop 32,90", HOJE)
+    assert perguntar(r).campo == "conta"
+    assert (r.intencao, r.categoria, r.valor) == ("despesa", "Uber Shop", 32.9)
+
+
+def test_categoria_escondida_nao_e_usada():
+    r = a.interpretar("paguei 80 de pneu", HOJE)
+    cats = {k: v for k, v in CATEGORIAS.items() if k != "Pneus"}
+    p = a.proxima_pergunta(r, categorias=cats, contas=CONTAS, turnos_abertos=[], hoje=HOJE)
+    assert p.campo == "categoria" and r.categoria is None
+
+
+def test_lanche_vira_alimentacao_no_turno():
+    r = a.interpretar("lanche 18", HOJE)
+    assert (r.intencao, r.categoria, r.valor) == ("despesa", "Alimentação no turno", 18)

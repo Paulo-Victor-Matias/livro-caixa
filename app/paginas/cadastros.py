@@ -1,6 +1,7 @@
-"""Veículo, parâmetros, dados brutos e dados de exemplo."""
+"""Carro, categorias, parâmetros, dados brutos e dados de exemplo."""
 from __future__ import annotations
 
+import pandas as pd
 import streamlit as st
 from comum import brl, consultar, engine
 
@@ -10,10 +11,10 @@ TABELAS = ["lancamentos", "turnos", "abastecimentos", "corridas", "promocoes", "
 
 
 def pagina():
-    st.title("🚗 Veículo e ajustes")
+    st.title("🚗 Carro e ajustes")
     e = engine()
 
-    st.subheader("Veículo")
+    st.subheader("Carro")
     st.caption("O valor do carro entra como custo econômico: quanto ele perde de valor por dia (depreciação) "
                "e quanto esse dinheiro renderia aplicado (custo de oportunidade).")
     atual = consultar("select * from raw.veiculos where ativo order by id limit 1")
@@ -44,12 +45,16 @@ def pagina():
         st.caption(f"Depreciação: {brl(dep)}/dia · custo de oportunidade: "
                    f"{brl(float(v.valor_atual) * float(v.taxa_oportunidade_aa or 0) / 365)}/dia")
 
+    _categorias(e)
+
     st.subheader("Parâmetros")
     p = db.parametros(e)
     with st.form("params"):
         novos = {
-            "percentual_fixo_app": st.slider("Parte dos custos fixos do carro atribuída aos apps", 0, 100,
-                                             int(p["percentual_fixo_app"] * 100), format="%d%%") / 100,
+            "percentual_fixo_app": st.slider("Quanto do uso do carro é para os apps", 0, 100,
+                                             int(p["percentual_fixo_app"] * 100), format="%d%%",
+                                             help="Seguro, IPVA e depreciação entram no custo das corridas nessa "
+                                                  "proporção. Se o carro é só para rodar, use 100%.") / 100,
             "incluir_custos_economicos": float(st.toggle("Incluir depreciação e custo de oportunidade no custo por km",
                                                          value=bool(p["incluir_custos_economicos"]))),
             "meta_lucro_hora": st.number_input("Meta de lucro por hora (R$)", value=p["meta_lucro_hora"], step=1.0),
@@ -83,3 +88,46 @@ def pagina():
         st.subheader("Demonstração")
         if st.button("Carregar dados de exemplo (fictícios)"):
             st.success(f"Carregado: {exemplo.carregar(e)}")
+
+
+RATEIO_ROTULO = {"na_data": "Na data", "periodo": "Por período", "por_km": "Por km", "consumo": "Consumo"}
+
+
+def _categorias(e) -> None:
+    st.subheader("Categorias")
+    st.caption("Crie as suas, renomeie ou esconda as que não usa. Escondidas somem das listas, "
+               "mas o histórico continua.")
+    cats = db.categorias(e, so_ativas=False)
+    cats = cats[cats["nome"] != "Combustível"]
+    tabela = pd.DataFrame({
+        "id": cats["id"], "Usar": cats["ativo"], "Nome": cats["nome"],
+        "Tipo": cats["tipo"].map({"despesa": "Despesa", "receita": "Ganho"}),
+        "Como entra no custo": cats["rateio_sugerido"].map(RATEIO_ROTULO),
+    })
+    editada = st.data_editor(
+        tabela, hide_index=True, width="stretch", key="editor_categorias", disabled=["id", "Tipo"],
+        column_config={"id": None, "Usar": st.column_config.CheckboxColumn(width="small"),
+                       "Como entra no custo": st.column_config.SelectboxColumn(
+                           options=["Na data", "Por período", "Por km"], required=True)})
+    if st.button("Salvar categorias", key="salvar_categorias"):
+        volta = {v: k for k, v in RATEIO_ROTULO.items()}
+        mudou = 0
+        for antes, depois in zip(tabela.itertuples(), editada.itertuples(), strict=True):
+            if (antes.Usar, antes.Nome, antes._5) != (depois.Usar, depois.Nome, depois._5):
+                db.atualizar(e, "categorias", int(depois.id), {
+                    "ativo": bool(depois.Usar), "nome": " ".join(str(depois.Nome).split()),
+                    "rateio_sugerido": volta.get(depois._5, "na_data")})
+                mudou += 1
+        st.success(f"{mudou} categoria(s) atualizada(s).")
+        st.rerun()
+    with st.form("nova_categoria", clear_on_submit=True):
+        c1, c2, c3 = st.columns([2, 1, 1])
+        nome = c1.text_input("Nova categoria", placeholder="Ex.: Uber Shop")
+        tipo = c2.selectbox("Tipo", ["despesa", "receita"], format_func={"despesa": "Despesa", "receita": "Ganho"}.get)
+        rateio = c3.selectbox("Entra", ["na_data", "periodo", "por_km"], format_func=RATEIO_ROTULO.get)
+        if st.form_submit_button("➕ Criar"):
+            try:
+                db.criar_categoria(e, nome, tipo, rateio=rateio)
+                st.success(f"Categoria {nome.strip()} criada.")
+            except ValueError as erro:
+                st.error(str(erro))

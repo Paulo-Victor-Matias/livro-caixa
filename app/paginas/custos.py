@@ -44,7 +44,7 @@ def _pareto(g: pd.DataFrame) -> None:
 
 
 def pagina():
-    st.title("🧾 Custos e ofensores")
+    st.title("🧾 Custos e maiores gastos")
     if not marts_prontas():
         aviso_sem_marts()
         return
@@ -52,13 +52,13 @@ def pagina():
                "pneus um pouco por km; em **caixa**, no dia em que o dinheiro saiu.")
 
     hoje = relogio.hoje()
-    c1, c2, c3 = st.columns(3)
+    c1, c2 = st.columns(2)
     periodo = c1.selectbox("Período", PERIODOS, index=0)
-    centro = c2.selectbox("Centro de custo", ["Carro", "Casa", "Pessoal", "Todos"])
-    regime = c3.radio("Regime", ["Competência", "Caixa"], horizontal=True)
+    regime = c2.radio("Regime", ["Competência", "Caixa"], horizontal=True)
+    centro = "Carro"
     desde = _inicio(periodo, hoje)
     tabela = "gold.fct_competencia_diaria" if regime == "Competência" else "gold.fct_caixa"
-    filtro_centro = "" if centro == "Todos" else " and centro_custo = :centro"
+    filtro_centro = " and centro_custo = :centro"
 
     mov = consultar(f"select categoria, grupo, valor, dia from {tabela} "
                     f"where dia between :desde and :hoje{filtro_centro}", desde=desde, hoje=hoje, centro=centro)
@@ -85,7 +85,7 @@ def pagina():
     k = st.columns(3)
     k[0].metric("Total de custos", brl(total))
     k[1].metric("Por dia", brl(total / dias))
-    k[2].metric("Por km rodado", brl(razao(total, km)) if centro in ("Carro", "Todos") else "–")
+    k[2].metric("Por km rodado", brl(razao(total, km)))
     k = st.columns(3)
     k[0].metric("Maior ofensor", g.index[0], f"{pct(g['fatia'].iloc[0])} do total", delta_color="off", delta_arrow="off")
     oitenta = int((g["acumulado"] < 0.8).sum()) + 1
@@ -129,7 +129,7 @@ def pagina():
                    "para comparar de forma justa.")
 
     st.subheader("Maiores lançamentos do período")
-    filtro_l = "" if centro == "Todos" else " and centro_custo = :centro"
+    filtro_l = " and centro_custo = :centro"
     top = consultar(f"""select 'L' || lancamento_id as ref, data, categoria, descricao, valor, status
                         from silver.stg_lancamentos
                         where tipo = 'despesa' and data between :desde and :hoje{filtro_l}

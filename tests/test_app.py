@@ -16,15 +16,34 @@ def limpar_cache():
     st.cache_resource.clear()
 
 
+SUBABAS = {"gastos": ("sub_gastos", ["abastecer", "despesa", "ganho"]),
+           "painel": ("sub_painel", ["desempenho", "custos", "metas", "mes"]),
+           "mais": ("sub_mais", ["corrigir", "importar", "ajustes"])}
+
+
+def abrir(at, aba: str, sub: str | None = None):
+    """Toca na aba (e na sub-aba) como no celular."""
+    at.segmented_control(key="aba").set_value(aba).run()
+    if sub:
+        at.segmented_control(key=SUBABAS[aba][0]).set_value(sub).run()
+    return at
+
+
+def tem_menu(at) -> bool:
+    return any(s.key == "aba" for s in at.segmented_control)
+
+
 def test_todas_as_paginas_abrem(banco_exemplo, monkeypatch):
     _, url = banco_exemplo
     monkeypatch.setenv("DATABASE_URL", url.render_as_string(hide_password=False))
     monkeypatch.delenv("APP_PASSWORD", raising=False)
     at = AppTest.from_file(APP, default_timeout=90).run()
     assert not at.exception
-    for pagina in at.sidebar.radio[0].options:
-        at.sidebar.radio[0].set_value(pagina).run()
-        assert not at.exception, f"erro em {pagina}: {at.exception}"
+    assert tem_menu(at) and "Iniciar turno" in " ".join(b.label for b in at.button)
+    for aba in ("hoje", "turno", "gastos", "painel", "mais"):
+        for sub in SUBABAS.get(aba, (None, [None]))[1]:
+            abrir(at, aba, sub)
+            assert not at.exception, f"erro em {aba}/{sub}: {at.exception}"
 
 
 def test_painel_mostra_recomendacao(banco_exemplo, monkeypatch):
@@ -32,7 +51,7 @@ def test_painel_mostra_recomendacao(banco_exemplo, monkeypatch):
     monkeypatch.setenv("DATABASE_URL", url.render_as_string(hide_password=False))
     monkeypatch.delenv("APP_PASSWORD", raising=False)
     at = AppTest.from_file(APP, default_timeout=90).run()
-    at.sidebar.radio[0].set_value("🎯 Painel do motorista").run()
+    abrir(at, "painel", "desempenho")
     rotulos = [m.label for m in at.metric]
     assert "Aceite a partir de" in rotulos and "Lucro por hora" in rotulos
 
@@ -44,13 +63,13 @@ def test_app_pede_senha_e_mantem_conectado(banco_vazio, monkeypatch):
     monkeypatch.setenv("DATABASE_URL", url.render_as_string(hide_password=False))
     monkeypatch.setenv("APP_PASSWORD", "segredo")
     at = AppTest.from_file(APP, default_timeout=60).run()
-    assert at.text_input[0].label == "Senha" and len(at.sidebar.radio) == 0
+    assert at.text_input[0].label == "Senha" and not tem_menu(at)
     at.text_input[0].input("errada")
     at.button[0].click().run()
-    assert len(at.sidebar.radio) == 0 and at.error
+    assert not tem_menu(at) and at.error
     at.text_input[0].input("segredo")
     at.button[0].click().run()
-    assert len(at.sidebar.radio) == 1
+    assert tem_menu(at)
     passe = at.query_params["acesso"]
     assert acesso.passe_valido(passe, "segredo")
 
@@ -58,13 +77,13 @@ def test_app_pede_senha_e_mantem_conectado(banco_vazio, monkeypatch):
     recarregado = AppTest.from_file(APP, default_timeout=60)
     recarregado.query_params["acesso"] = passe
     recarregado.run()
-    assert len(recarregado.sidebar.radio) == 1 and not recarregado.text_input
+    assert tem_menu(recarregado) and not recarregado.text_input
 
     # passe de outra senha não entra
     falso = AppTest.from_file(APP, default_timeout=60)
     falso.query_params["acesso"] = acesso.criar_passe("outra")
     falso.run()
-    assert len(falso.sidebar.radio) == 0
+    assert not tem_menu(falso)
 
 
 def _app_com_veiculo(banco_vazio, monkeypatch):
@@ -141,7 +160,7 @@ def test_buscar_e_excluir_pela_pagina(banco_vazio, monkeypatch):
     from datetime import date
     db.lancar(engine, data=date.today(), descricao="Óleo errado", valor=250, tipo="despesa",
               categoria="Manutenção preventiva", vida_util_km=10000, veiculo="Carro")
-    at.sidebar.radio[0].set_value("🔎 Buscar, corrigir e excluir").run()
+    abrir(at, "mais", "corrigir")
     at.text_input[0].input("óleo").run()
     assert not at.exception and at.dataframe
 
@@ -151,7 +170,7 @@ def test_projecoes_e_custos(banco_exemplo, monkeypatch):
     monkeypatch.setenv("DATABASE_URL", url.render_as_string(hide_password=False))
     monkeypatch.delenv("APP_PASSWORD", raising=False)
     at = AppTest.from_file(APP, default_timeout=90).run()
-    at.sidebar.radio[0].set_value("🔮 Projeções e metas").run()
+    abrir(at, "painel", "metas")
     assert not at.exception
     rotulos = [m.label for m in at.metric]
     assert "Lucro líquido provável" in rotulos
@@ -161,7 +180,7 @@ def test_projecoes_e_custos(banco_exemplo, monkeypatch):
     folga = next(r for r in at.radio if r.label == "Margem de segurança")
     folga.set_value("Com folga (80% de chance)").run()
     assert not at.exception
-    at.sidebar.radio[0].set_value("🧾 Custos e ofensores").run()
+    abrir(at, "painel", "custos")
     assert not at.exception and "Maior ofensor" in [m.label for m in at.metric]
     for periodo in ("Últimos 3 meses", "Tudo"):
         at.selectbox[0].set_value(periodo).run()
@@ -246,10 +265,38 @@ def test_view_faltando_mostra_aviso_em_vez_de_erro(banco_exemplo, monkeypatch):
         conn.execute(text("alter view gold.mart_desempenho_turnos rename to mart_desempenho_turnos_x"))
     try:
         at = AppTest.from_file(APP, default_timeout=90).run()
-        for pagina in ("🎯 Painel do motorista", "🔮 Projeções e metas", "🧾 Custos e ofensores"):
-            at.sidebar.radio[0].set_value(pagina).run()
+        for pagina in ("desempenho", "metas", "custos"):
+            abrir(at, "painel", pagina)
             assert not at.exception, pagina
             assert any("Publicar no Supabase" in w.value for w in at.warning), pagina
     finally:
         with engine.begin() as conn:
             conn.execute(text("alter view gold.mart_desempenho_turnos_x rename to mart_desempenho_turnos"))
+
+
+def test_hoje_mostra_turno_aberto_e_leva_ao_encerrar(banco_vazio, monkeypatch):
+    from livro_caixa import db, relogio
+
+    engine, at = _app_com_veiculo(banco_vazio, monkeypatch)
+    db.inserir(engine, "turnos", {"veiculo_id": 1, "data": relogio.hoje(), "app": "Uber",
+                                  "hora_inicio": relogio.hora_atual(), "odometro_inicio": 52310})
+    at.run()
+    assert any("Turno aberto" in m.value for m in at.markdown)
+    at.button(key="ir_encerrar").click().run()
+    assert at.segmented_control(key="aba").value == "turno"
+    assert at.segmented_control(key="modo_turno").value == "Encerrar turno"
+
+
+def test_despesa_com_categoria_nova(banco_vazio, monkeypatch):
+    from livro_caixa import db
+
+    engine, at = _app_com_veiculo(banco_vazio, monkeypatch)
+    abrir(at, "gastos", "despesa")
+    at.selectbox(key="cat_despesa").set_value("➕ Criar categoria nova").run()
+    at.text_input(key="nova_despesa").input("Uber Shop")
+    at.number_input(key="valor_despesa").set_value(32.9)
+    at.button(key="salvar_despesa").click().run()
+    assert not at.exception and any("Uber Shop" in s.value for s in at.success)
+    r = db.consultar(engine, """select c.nome, c.criada_pelo_usuario, l.valor from raw.lancamentos l
+                                join raw.categorias c on c.id = l.categoria_id""").iloc[0]
+    assert r.nome == "Uber Shop" and r.criada_pelo_usuario and float(r.valor) == 32.9

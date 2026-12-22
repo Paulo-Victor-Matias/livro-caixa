@@ -29,16 +29,13 @@ PALAVRAS_CATEGORIA: list[tuple[str, str, str]] = [
     (r"lavagem|lava.?jato|lavei|higieniza", "Lavagem e limpeza", "despesa"),
     (r"estacionamento|pedagio|zona azul|rotativo", "Estacionamento e pedágio", "despesa"),
     (r"\bmulta", "Multas", "despesa"),
+    (r"suporte de celular|carregador|capa de banco|tapete|cheirinho|aromatizante|acessorio", "Acessórios do carro",
+     "despesa"),
     (r"celular|\bchip\b|plano de dados|internet do carro|recarga", "Celular e internet (app)", "despesa"),
-    (r"aluguel|prestacao da casa|condominio", "Aluguel ou prestação", "despesa"),
-    (r"\bluz\b|energia|\bagua\b|\bgas\b|cemig|dmae", "Energia, água e gás", "despesa"),
-    (r"internet de casa|telefone|operadora", "Internet e telefone", "despesa"),
-    (r"mercado|supermercado|feira|acougue|padaria|hortifruti", "Mercado", "despesa"),
-    (r"escola|material escolar|uniforme", "Escola dos filhos", "despesa"),
-    (r"farmacia|remedio|medic|consulta|dentista|exame|plano de saude", "Saúde", "despesa"),
-    (r"curso|faculdade|livro|datacamp", "Educação", "despesa"),
-    (r"cinema|lazer|restaurante|lanche|ifood|pizza|passeio", "Lazer", "despesa"),
-    (r"salario|pagamento do trabalho", "Salário", "receita"),
+    (r"\bagua\b|\bbalas?\b|bala pros? passageiros?|mimos?", "Água e balas para passageiros", "despesa"),
+    (r"almoco|almocei|janta|jantei|lanche|lanchei|marmita|cafe|refeicao", "Alimentação no turno", "despesa"),
+    (r"gorjeta", "Gorjetas", "receita"),
+    (r"bonus|incentivo|desafio|meta da uber|meta da 99", "Bônus e incentivos", "receita"),
 ]
 
 RE_ABASTECIMENTO = re.compile(r"abasteci|abastecimento|\bposto\b|combustivel|gasolina|etanol|\balcool\b|\blitros?\b")
@@ -51,6 +48,18 @@ RE_NUMERO = r"(\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?)"
 
 def sem_acento(texto: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFKD", texto) if not unicodedata.combining(c)).lower()
+
+
+def casar_categoria(texto: str, categorias: dict[str, tuple[str, str]], tipo: str | None = None) -> str | None:
+    """Acha no texto o nome de uma categoria (inclusive as que você criou): 'paguei 30 de Uber Shop' -> 'Uber Shop'.
+
+    Fica com o nome mais longo que aparecer, para 'Lavagem e limpeza' vencer 'Lavagem'.
+    """
+    t = f" {sem_acento(texto)} "
+    achadas = [nome for nome, (tipo_cat, _) in categorias.items()
+               if (tipo is None or tipo_cat == tipo) and len(nome) >= 3
+               and re.search(rf"(?<!\w){re.escape(sem_acento(nome))}(?!\w)", t)]
+    return max(achadas, key=len) if achadas else None
 
 
 def numero_br(texto: str) -> float:
@@ -237,6 +246,10 @@ def proxima_pergunta(r: Rascunho, *, categorias: dict[str, tuple[str, str]], con
     candidatos: (referência, rótulo) dos registros que podem ser excluídos (só para intencao='excluir')
     """
     hoje = hoje or relogio.hoje()
+    if r.intencao is None and r.categoria is None and r.texto:
+        achada = casar_categoria(r.texto, categorias)  # ex.: 'uber shop 30' com a categoria 'Uber Shop'
+        if achada:
+            r.categoria, r.intencao = achada, categorias[achada][0]
     if r.intencao is None:
         return Pergunta("intencao", "O que você quer lançar?", [
             ("⛽ Abastecimento", "abastecimento"), ("💸 Gasto", "despesa"), ("💰 Ganho", "receita"),
@@ -303,6 +316,12 @@ def proxima_pergunta(r: Rascunho, *, categorias: dict[str, tuple[str, str]], con
         return None
 
     # despesa ou receita
+    if r.categoria is not None and r.categoria not in categorias:
+        r.categoria = None  # palavra-chave apontou para uma categoria que você escondeu
+    if r.categoria is None and r.texto:
+        r.categoria = casar_categoria(r.texto, categorias, r.intencao)
+        if r.categoria and r.intencao is None:
+            r.intencao = categorias[r.categoria][0]
     if r.categoria is None:
         opcoes = [(nome, nome) for nome, (tipo, _) in categorias.items()
                   if tipo == r.intencao and nome != "Combustível"]

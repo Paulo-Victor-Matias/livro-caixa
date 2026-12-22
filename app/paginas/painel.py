@@ -38,7 +38,7 @@ def _tabela(g: pd.DataFrame, colunas: dict[str, tuple[str, callable]]) -> pd.Dat
 def _barras(g: pd.DataFrame, coluna: str, rotulo: str, ordem: list[str] | None = None):
     dados = g[[coluna]].reset_index().rename(columns={coluna: rotulo})
     grafico = alt.Chart(dados).mark_bar(color="#1f8a70").encode(
-        x=alt.X("grupo:N", sort=ordem or "-y", title=None),
+        x=alt.X("grupo:N", sort=ordem or "-y", title=None, axis=alt.Axis(labelAngle=0)),
         y=alt.Y(f"{rotulo}:Q", title=rotulo),
         tooltip=["grupo", alt.Tooltip(f"{rotulo}:Q", format=".2f")],
     ).properties(height=240)
@@ -106,7 +106,7 @@ def pagina():
     comp = consultar("select * from gold.mart_composicao_custo_km order by tipo desc, r_por_km desc")
     if len(comp) <= 1:
         st.warning("O custo por km está considerando só o combustível. Lance seguro, IPVA, manutenção e pneus em "
-                   "**Receita ou despesa** e informe o valor do carro em **Veículo e ajustes** para ver o custo real.")
+                   "**Gastos → Despesa** e informe o valor do carro em **Mais → Ajustes** para ver o custo real.")
     with st.expander("De onde vem o custo por km (item por item)", expanded=False):
         if comp.empty:
             st.info("Cadastre o veículo e os custos para ver a composição.")
@@ -147,7 +147,7 @@ def pagina():
     if tem_km:
         st.caption(f"Custos: combustível {brl(combustivel)} · desgaste {brl(desgaste)} · fixos {brl(fixos)} "
                    f"· ficam com você {pct(razao(tot['lucro'].sum(), tot['ganho_com_km'].sum()))} do que entrou. "
-                   "Detalhes em **Custos e ofensores**.")
+                   "Detalhes na aba **Custos**.")
 
     abas = st.tabs(["Horário", "Dia", "Categoria", "Distância", "Cascata", "Conferência"])
     formato_turnos = {"turnos": ("Turnos", lambda v: f"{int(v)}"), "horas": ("Horas", num),

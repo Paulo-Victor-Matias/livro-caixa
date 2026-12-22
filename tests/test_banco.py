@@ -79,3 +79,31 @@ def test_exclusao_busca_e_apaga_abastecimento_junto(banco_vazio):
     assert exclusao.excluir(engine, achados["ref"].tolist()) == 1
     assert db.tabela(engine, "abastecimentos").empty and len(db.tabela(engine, "lancamentos")) == 1
     assert exclusao.ler_referencia("#l12") == "L12" and exclusao.ler_referencia("45") == "L45"
+
+
+def test_app_so_do_carro_sem_categorias_pessoais(banco_vazio):
+    from livro_caixa import db
+
+    engine, _ = banco_vazio
+    nomes = set(db.categorias(engine)["nome"])
+    assert {"Seguro", "Pneus", "Alimentação no turno", "Gorjetas", "Bônus e incentivos", "Outros ganhos"} <= nomes
+    assert not nomes & {"Mercado", "Aluguel ou prestação", "Salário", "Lazer", "Escola dos filhos"}
+    assert set(db.consultar(engine, "select nome from raw.centros_custo")["nome"]) == {"Carro"}
+
+
+def test_criar_categoria_com_nome_livre(banco_vazio):
+    from datetime import date
+
+    from livro_caixa import db
+
+    engine, _ = banco_vazio
+    id_ = db.criar_categoria(engine, "  Uber   Shop ", "despesa")
+    assert db.criar_categoria(engine, "uber shop", "despesa") == id_  # sem duplicar
+    db.atualizar(engine, "categorias", id_, {"ativo": False})
+    assert "Uber Shop" not in set(db.categorias(engine)["nome"])
+    assert db.criar_categoria(engine, "Uber Shop", "despesa") == id_  # criar de novo reativa
+    db.lancar(engine, data=date(2026, 12, 22), descricao="Kit", valor=32.9, tipo="despesa", categoria="Uber Shop")
+    cats = db.categorias(engine, "despesa")
+    assert cats["nome"].iloc[0] == "Uber Shop"  # a mais usada aparece primeiro
+    with pytest.raises(ValueError):
+        db.criar_categoria(engine, "   ", "despesa")

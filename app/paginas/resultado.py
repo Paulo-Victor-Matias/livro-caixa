@@ -1,4 +1,4 @@
-"""Resultado do mês (DRE) nos regimes de caixa e competência."""
+"""Resultado do mês do trabalho com o carro (DRE), em caixa e em competência."""
 from __future__ import annotations
 
 import altair as alt
@@ -9,7 +9,7 @@ from comum import aviso_sem_marts, brl, consultar, marts_prontas
 from livro_caixa import relogio
 
 ORDEM_GRUPOS = ["Receitas", "Combustível", "Manutenção e pneus", "Seguro e documentos", "Financiamento",
-                "Outros do carro", "Custos econômicos", "Moradia", "Alimentação", "Educação", "Saúde", "Lazer"]
+                "Outros do carro", "Custos econômicos"]
 
 
 def pagina():
@@ -26,15 +26,14 @@ def pagina():
         return
     df["mes"] = pd.to_datetime(df["mes"]).dt.date
     meses = sorted({m for m in df["mes"] if m <= relogio.hoje()}, reverse=True)
-    c1, c2, c3 = st.columns(3)
+    c1, c2 = st.columns(2)
     mes = c1.selectbox("Mês", meses, format_func=lambda m: m.strftime("%m/%Y"))
     regime = c2.radio("Regime", ["Competência", "Caixa"], horizontal=True)
-    centro = c3.selectbox("Centro de custo", ["Carro", "Casa", "Pessoal", "Todos"])
+    centro = "Carro"
 
     sel = df[(df["mes"] == mes) & (df["regime"] == regime)]
-    if centro != "Todos":
-        sel = sel[sel["centro_custo"] == centro]
-    if regime == "Competência" and centro in ("Carro", "Todos"):
+    sel = sel[sel["centro_custo"] == centro]
+    if regime == "Competência":
         incluir_econ = st.toggle("Incluir custos econômicos (depreciação e custo de oportunidade)", value=True)
         if not incluir_econ:
             sel = sel[sel["grupo"] != "Custos econômicos"]
@@ -57,8 +56,7 @@ def pagina():
 
     st.subheader("Caixa x competência por mês")
     comp = df[df["mes"] <= relogio.hoje()]
-    if centro != "Todos":
-        comp = comp[comp["centro_custo"] == centro]
+    comp = comp[comp["centro_custo"] == centro]
     serie = comp.groupby(["mes", "regime"], as_index=False)["valor"].sum()
     serie["mes"] = pd.to_datetime(serie["mes"])
     grafico = alt.Chart(serie).mark_bar().encode(

@@ -97,6 +97,45 @@ def atualizar(engine: Engine, tabela_: str, id_: int, valores: dict[str, Any]) -
         conn.execute(text(f"update raw.{tabela_} set {sets} where id = :_id"), {**valores, "_id": id_})
 
 
+RATEIOS_CATEGORIA = ("na_data", "periodo", "por_km")
+
+
+def categorias(engine: Engine, tipo: str | None = None, *, so_ativas: bool = True) -> pd.DataFrame:
+    """Categorias do carro (as únicas que aparecem no app), as mais usadas primeiro."""
+    sql = """select c.id, c.nome, c.tipo, c.grupo, c.rateio_sugerido, c.ativo, c.criada_pelo_usuario,
+                    (select count(*) from raw.lancamentos l where l.categoria_id = c.id) as usos
+             from raw.categorias c join raw.centros_custo cc on cc.id = c.centro_custo_id
+             where cc.nome = 'Carro'"""
+    if so_ativas:
+        sql += " and c.ativo"
+    if tipo:
+        sql += " and c.tipo = :tipo"
+    return consultar(engine, sql + " order by c.tipo, usos desc, c.nome", tipo=tipo)
+
+
+def criar_categoria(engine: Engine, nome: str, tipo: str, *, rateio: str = "na_data",
+                    grupo: str | None = None) -> int:
+    """Categoria com o nome que você quiser. Se já existir (mesmo escondida), reativa e devolve o id."""
+    nome = " ".join(nome.split())
+    if not nome:
+        raise ValueError("Dê um nome para a categoria.")
+    if tipo not in ("despesa", "receita"):
+        raise ValueError("Tipo deve ser despesa ou receita.")
+    if rateio not in RATEIOS_CATEGORIA:
+        raise ValueError(f"Rateio inválido: {rateio}")
+    grupo = grupo or ("Receitas" if tipo == "receita" else "Outros do carro")
+    with engine.begin() as conn:
+        existente = conn.execute(text("select id from raw.categorias where lower(nome) = lower(:n) and tipo = :t"),
+                                 {"n": nome, "t": tipo}).scalar()
+        if existente:
+            conn.execute(text("update raw.categorias set ativo = true where id = :i"), {"i": existente})
+            return int(existente)
+        return int(conn.execute(text("""
+            insert into raw.categorias (nome, tipo, grupo, centro_custo_id, rateio_sugerido, criada_pelo_usuario)
+            select :n, :t, :g, id, :r, true from raw.centros_custo where nome = 'Carro'
+            returning id"""), {"n": nome, "t": tipo, "g": grupo, "r": rateio}).scalar())
+
+
 def atualizar_abastecimento(engine: Engine, lancamento_id: int, *, data: date, hora: time | None,
                             km_rodados: float, litros: float, preco_litro: float, valor_pago: float,
                             tanque_cheio: bool) -> None:

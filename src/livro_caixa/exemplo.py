@@ -46,9 +46,7 @@ def carregar(engine: Engine, seed: int = 42, dias: int = 75, hoje: date | None =
               competencia_fim=fim_mes, conta="Cartão de crédito")
         custo(d, "Lavagem do mês", 80, "Lavagem e limpeza", competencia_inicio=date(d.year, d.month, 1),
               competencia_fim=fim_mes, conta="Cartão de crédito")
-        for categoria, valor in [("Aluguel ou prestação", 1300), ("Energia, água e gás", 260), ("Mercado", 950)]:
-            db.lancar(engine, data=d, descricao=categoria, valor=valor, tipo="despesa", categoria=categoria,
-                      conta="Conta corrente", origem="exemplo")
+        custo(d + timedelta(days=3), "Água e balas", 35, "Água e balas para passageiros", conta="Dinheiro")
 
     odometro, km_desde = 52_300.0, 0.0
     n_turnos = n_corridas = 0

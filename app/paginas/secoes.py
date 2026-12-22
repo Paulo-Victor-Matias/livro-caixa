@@ -1,0 +1,31 @@
+"""Seções com sub-abas: Gastos, Painel e Mais."""
+from __future__ import annotations
+
+import streamlit as st
+from comum import abas, sair
+
+from paginas import buscar, cadastros, custos, importar, lancamentos, painel, projecao, resultado
+
+
+def gastos():
+    sub = abas("sub_gastos", {"abastecer": "⛽ Abastecer", "despesa": "💸 Despesa", "ganho": "💰 Ganho extra"})
+    if sub == "abastecer":
+        lancamentos.pagina_abastecimento()
+    elif sub == "despesa":
+        lancamentos.pagina_gasto("despesa")
+    else:
+        lancamentos.pagina_gasto("receita")
+
+
+def analises():
+    sub = abas("sub_painel", {"desempenho": "🎯 Geral", "custos": "🧾 Custos", "metas": "🔮 Metas",
+                              "mes": "📒 Mês"})
+    {"desempenho": painel.pagina, "custos": custos.pagina, "metas": projecao.pagina,
+     "mes": resultado.pagina}[sub]()
+
+
+def mais():
+    sub = abas("sub_mais", {"corrigir": "✏️ Corrigir", "importar": "📥 Importar", "ajustes": "🚗 Ajustes"})
+    {"corrigir": buscar.pagina, "importar": importar.pagina, "ajustes": cadastros.pagina}[sub]()
+    st.divider()
+    sair()
