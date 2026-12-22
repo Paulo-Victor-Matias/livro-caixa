@@ -9,6 +9,12 @@ import streamlit as st
 RAIZ = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(RAIZ / "src"), str(Path(__file__).resolve().parent)]
 
+from atualizacao import recarregar_codigo, tela_com_protecao  # noqa: E402
+
+# antes de tudo: se o código de src/livro_caixa mudou (git push), recarrega e renova a conexão
+if recarregar_codigo():
+    st.cache_resource.clear()
+
 from comum import abas, aviso_sem_marts, checar_senha, estilo, falta_view  # noqa: E402
 from paginas import inicio, lancamentos, secoes  # noqa: E402
 
@@ -26,9 +32,4 @@ SECOES = {
 
 if checar_senha():
     aba = abas("aba", {chave: rotulo for chave, (rotulo, _) in SECOES.items()})
-    try:
-        SECOES[aba][1]()
-    except Exception as erro:  # views do dbt sendo recriadas: aviso em vez de tela de erro
-        if not falta_view(erro):
-            raise
-        aviso_sem_marts()
+    tela_com_protecao(SECOES[aba][1], aviso_sem_marts, falta_view)

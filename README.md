@@ -194,6 +194,8 @@ O livro-caixa é o centro: o abastecimento lançado para o carro é o mesmo lan�
 | Lucro do turno | Ganho + promoções − km do turno × custo por km |
 | Uso do carro | Km dos apps (turnos) x km totais (abastecimentos), por mês |
 
+**Atualização sem reiniciar o servidor:** o Streamlit só recarrega sozinho a pasta `app/`. O pacote `src/livro_caixa` é recarregado por `app/atualizacao.py` quando os arquivos mudam (ou na primeira execução de um processo antigo), e a conexão é renovada. Cada tela roda protegida: erro inesperado vira uma mensagem com *Tentar de novo* e o detalhe técnico, sem a tela vermelha; views em recriação ou de versão anterior mostram o passo a passo.
+
 **Desempenho:** as views do dbt viram consultas grandes, e o JIT do Postgres gastava cerca de 1 s compilando cada uma. A conexão do app desliga o JIT (`set jit = off`), e as telas passaram a responder em milissegundos.
 
 A aba *De onde vem o custo por km* mostra cada item com seu valor em R$/km.

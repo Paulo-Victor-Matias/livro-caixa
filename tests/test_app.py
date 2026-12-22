@@ -357,3 +357,37 @@ def test_views_de_versao_antiga_mostram_aviso_em_vez_de_erro(banco_exemplo, monk
         with engine.begin() as conn:
             conn.execute(text("drop view gold.mart_recomendacao"))
             conn.execute(text("alter view gold.mart_recomendacao_atual rename to mart_recomendacao"))
+
+
+def test_codigo_antigo_na_memoria_e_recarregado(banco_vazio, monkeypatch):
+    """Depois de um git push o servidor seguia com o db antigo: as telas novas não achavam as funções."""
+    import livro_caixa
+    from livro_caixa import db
+
+    engine, at = _app_com_veiculo(banco_vazio, monkeypatch)
+    monkeypatch.delattr(db, "plano_manutencao")          # como era o db antigo
+    monkeypatch.delattr(livro_caixa, "_versao_arquivos", raising=False)  # processo de antes desta proteção
+    abrir(at, "gastos", "manutencao")
+    assert not at.exception and "Manutenção por km" in [m.label for m in at.metric]
+    assert hasattr(db, "plano_manutencao")
+
+
+def test_erro_inesperado_vira_mensagem_e_nao_tela_vermelha(banco_vazio, monkeypatch):
+    from livro_caixa import relogio
+
+    _, at = _app_com_veiculo(banco_vazio, monkeypatch)
+    assert not at.exception  # primeira execução registra a versão do código
+
+    original = relogio.agora
+
+    def quebra():
+        raise RuntimeError("falha de teste")
+
+    monkeypatch.setattr(relogio, "agora", quebra)
+    at.run()
+    assert not at.exception
+    assert any("não pôde ser exibida" in e.value for e in at.error)
+    assert any("RuntimeError: falha de teste" in c.value for c in at.code)
+    monkeypatch.setattr(relogio, "agora", original)  # problema resolvido
+    at.button(key="tentar_de_novo").click().run()
+    assert not at.exception and not at.error and any("Nenhum turno aberto" in m.value for m in at.markdown)
