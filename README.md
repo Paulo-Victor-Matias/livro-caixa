@@ -269,3 +269,9 @@ Python · PostgreSQL (Supabase) · dbt · SQLAlchemy · pandas · Streamlit · A
 
 ---
 Feito por **Paulo Victor Matias Ferreira** · [LinkedIn](https://www.linkedin.com/in/pv-matias-ferreira) · [GitHub](https://github.com/Paulo-Victor-Matias)
+
+## Licença
+
+© 2026 Paulo Victor Matias Ferreira. Todos os direitos reservados.
+Código público apenas para consulta, como portfólio. Copiar, modificar ou
+reutilizar depende de autorização prévia por escrito. Veja [LICENSE](LICENSE).
