@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Finanças pessoais em regime de competência, com módulo de motorista de aplicativo (Postgres + dbt + Streamlit)."
 readme = "README.md"
 requires-python = ">=3.11"
-license = { text = "MIT" }
+license = { file = "LICENSE" }
 
 [tool.pytest.ini_options]
 pythonpath = ["src", "app"]
