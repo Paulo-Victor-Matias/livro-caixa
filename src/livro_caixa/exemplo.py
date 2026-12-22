@@ -33,10 +33,9 @@ def carregar(engine: Engine, seed: int = 42, dias: int = 75, hoje: date | None =
           competencia_inicio=inicio - timedelta(days=40), competencia_fim=inicio - timedelta(days=40) + ano)
     custo(inicio - timedelta(days=10), "IPVA + licenciamento", 1050, "IPVA e licenciamento",
           competencia_inicio=date(inicio.year, 1, 1), competencia_fim=date(inicio.year, 12, 31))
-    custo(inicio, "Troca de óleo e filtros", 260, "Manutenção preventiva", vida_util_km=10_000)
-    custo(inicio, "Reserva para pneus", 1600, "Pneus", vida_util_km=40_000, status="previsto")
-    custo(inicio, "Reserva freios e suspensão", 1200, "Manutenção preventiva",
-          vida_util_km=30_000, status="previsto")
+    oleo = int(db.consultar(engine, "select id from raw.manutencao_plano where item like 'Óleo%'")["id"].iloc[0])
+    db.registrar_troca(engine, oleo, data=inicio, valor=260, odometro=52_300, vida_km=10_000, conta="Conta corrente",
+                       veiculo=VEICULO)
     custo(inicio + timedelta(days=20), "Troca de lâmpada", 45, "Manutenção corretiva", conta="Dinheiro")
     for mes in range(3):
         d = date(inicio.year, inicio.month, 1) + timedelta(days=31 * mes)
@@ -46,6 +45,8 @@ def carregar(engine: Engine, seed: int = 42, dias: int = 75, hoje: date | None =
               competencia_fim=fim_mes, conta="Cartão de crédito")
         custo(d, "Lavagem do mês", 80, "Lavagem e limpeza", competencia_inicio=date(d.year, d.month, 1),
               competencia_fim=fim_mes, conta="Cartão de crédito")
+        custo(d, "Parcela do financiamento", 750, "Financiamento do carro",
+              competencia_inicio=date(d.year, d.month, 1), competencia_fim=fim_mes, conta="Conta corrente")
         custo(d + timedelta(days=3), "Água e balas", 35, "Água e balas para passageiros", conta="Dinheiro")
 
     odometro, km_desde = 52_300.0, 0.0

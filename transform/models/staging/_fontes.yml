@@ -19,7 +19,7 @@ sources:
             data_tests:
               - accepted_values:
                   arguments:
-                    values: ["na_data", "periodo", "por_km", "consumo"]
+                    values: ["na_data", "periodo", "por_km", "consumo", "plano"]
           - name: status
             data_tests:
               - accepted_values:
@@ -40,3 +40,5 @@ sources:
           - name: chave_unica
             data_tests: [unique, not_null]
       - name: promocoes
+      - name: manutencao_plano
+        description: Plano de manutenção. Itens de desgaste com preço e vida útil (em km ou meses), editáveis no app.

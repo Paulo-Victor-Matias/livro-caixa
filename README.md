@@ -39,8 +39,9 @@ Aqui, cada lançamento carrega uma **regra de rateio** que diz como ele vira cus
 | Rateio | Exemplo | Como vira custo |
 |---|---|---|
 | `na_data` | estacionamento, multa, mercado | tudo na data |
-| `periodo` | seguro anual, IPVA, plano de celular | valor ÷ dias de vigência |
-| `por_km` | pneus, troca de óleo, freios | valor ÷ vida útil em km, conforme o carro roda, até esgotar |
+| `periodo` | seguro (12 meses), IPVA (12), parcela do carro (1), celular novo (24) | valor ÷ dias de vigência; no app a pergunta é **"Quanto tempo isso dura?"** |
+| `plano` | troca de óleo, pneus, freios | entra só no caixa; o custo vem do **plano de manutenção** (preço ÷ vida útil), para não contar duas vezes |
+| `por_km` | itens antigos lançados por km | valor ÷ vida útil em km, conforme o carro roda, até esgotar |
 | `consumo` | combustível | pelo método do tanque cheio, nos dias que o tanque cobriu |
 
 Lançamentos podem ser **previstos** (provisões, como a reserva para os próximos pneus): entram na competência, mas não no caixa.
@@ -70,6 +71,12 @@ Cada dia trabalhado vira uma taxa de **lucro operacional por hora** (ganho − c
 | Projeção | Meta |
 |---|---|
 | ![Projeção](docs/projecao.png) | ![Meta](docs/meta.png) |
+
+## Plano de manutenção
+
+Óleo, pneus, freios, correia, bateria: cada item tem preço e vida útil (em km ou meses) e entra no custo por km **desde já**, mesmo antes da troca. Os valores iniciais são referências para um carro popular e são editáveis. Ao **registrar uma troca** (data, valor, odômetro, quantos km vale), o preço real substitui a estimativa, o valor entra no caixa e o app avisa quando a próxima troca estiver a menos de 1.000 km.
+
+![Manutenção](docs/manutencao.png)
 
 ## Custos e ofensores
 
@@ -124,12 +131,21 @@ erDiagram
     LANCAMENTOS ||--o| ABASTECIMENTOS : "dinheiro de"
     VEICULOS ||--o{ ABASTECIMENTOS : abastece
     VEICULOS ||--o{ TURNOS : roda
+    MANUTENCAO_PLANO ||--o{ LANCAMENTOS : "troca de"
+    MANUTENCAO_PLANO {
+        text item
+        numeric preco
+        numeric vida_km
+        numeric vida_meses
+        date ultima_troca_data
+        numeric ultima_troca_odometro
+    }
     LANCAMENTOS {
         date data
         numeric valor
         text tipo "receita ou despesa"
         text status "realizado ou previsto"
-        text rateio "na_data, periodo, por_km, consumo"
+        text rateio "na_data, periodo, por_km, consumo, plano"
         date competencia_inicio
         date competencia_fim
         numeric vida_util_km
@@ -159,17 +175,26 @@ O livro-caixa é o centro: o abastecimento lançado para o carro é o mesmo lan�
 
 ## Como os números são calculados
 
+**Visão caixa:** o custo do carro é a parcela do financiamento que você paga. Depreciação e custo de oportunidade ficam desligados (contar os dois seria cobrar o carro duas vezes) e podem ser religados em Ajustes.
+
 | Métrica | Regra |
 |---|---|
+| Km do carro por dia | Km dos ciclos de tanque cheio nos últimos 90 dias ÷ dias cobertos (pessoal + apps) |
 | Combustível por km | Média ponderada dos 3 últimos ciclos de tanque cheio (parciais somam no ciclo seguinte) |
-| Desgaste por km | Soma de valor ÷ vida útil dos itens por km ainda ativos |
-| Fixos por dia | Itens de período do centro Carro + depreciação + custo de oportunidade (opcional) |
-| Custo por km total | Combustível + desgaste + fixos do dia × % atribuída aos apps ÷ km médio rodado nos apps por dia |
-| Ocupação | Km com passageiro ÷ km rodados, nos dias com corridas e odômetro anotados |
-| Ponto de equilíbrio | Custo por km ÷ ocupação. **Abaixo disso a corrida dá prejuízo.** |
-| Piso e corrida boa | Equilíbrio + margem mínima / margem boa (parâmetros) |
-| Lucro do turno | Ganho + promoções − km × (combustível + desgaste) − fixos do dia × % apps ÷ turnos no dia |
-| Cascata da corrida | Valor pago pelo passageiro → parte do app → custo de rodar (km ÷ ocupação × custo variável) → lucro |
+| Manutenção por km | Plano de manutenção: preço ÷ vida útil (km). Itens por tempo (bateria): preço ÷ meses ÷ km por dia. Vale antes mesmo da troca |
+| Custos do tempo por km | Seguro, IPVA, parcela, plano de celular (R$ por dia) ÷ km do carro por dia. A parcela do mês anterior segue valendo até a nova ser lançada |
+| Eventuais por km | Corretiva, multas, estacionamento, lanche: média por dia dos últimos 90 dias ÷ km por dia |
+| **Custo por km** | Soma de tudo acima. Cada km, de corrida ou pessoal, carrega a sua parte, então a fatia dos apps sai sozinha |
+| Km por hora | Km dos turnos com odômetro ÷ horas. Estima os km dos turnos sem odômetro |
+| Fator do card | (km das viagens + corridas × km até o passageiro) ÷ km dos turnos. O card da Uber já inclui o trecho até o passageiro |
+| 🔴 Recusar | Custo variável ÷ fator. Abaixo disso a corrida não paga nem o combustível e o desgaste |
+| 🟡 Mínimo | Custo total ÷ fator. Paga o carro inteiro |
+| 🟢 Boa | Mínimo + margem por km (parâmetro) |
+| 🎯 Boa pela meta | Mínimo + meta de lucro por hora ÷ km por hora ÷ fator |
+| Lucro do turno | Ganho + promoções − km do turno × custo por km |
+| Uso do carro | Km dos apps (turnos) x km totais (abastecimentos), por mês |
+
+**Desempenho:** as views do dbt viram consultas grandes, e o JIT do Postgres gastava cerca de 1 s compilando cada uma. A conexão do app desliga o JIT (`set jit = off`), e as telas passaram a responder em milissegundos.
 
 A aba *De onde vem o custo por km* mostra cada item com seu valor em R$/km.
 

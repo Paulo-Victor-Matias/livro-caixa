@@ -9,6 +9,7 @@ import streamlit as st
 from comum import aviso_sem_marts, brl, consultar, marts_prontas, num, pct, razao
 
 from livro_caixa import relogio
+from paginas import custo_km
 
 PERIODOS = ["Mês atual", "Últimos 30 dias", "Últimos 3 meses", "Este ano", "Tudo"]
 
@@ -40,7 +41,7 @@ def _pareto(g: pd.DataFrame) -> None:
         tooltip=["categoria", alt.Tooltip("acumulado:Q", format=".0%", title="Acumulado")],
     )
     st.altair_chart(alt.layer(barras, linha).resolve_scale(y="independent").properties(height=300),
-                    use_container_width=True)
+                    width="stretch")
 
 
 def pagina():
@@ -48,8 +49,17 @@ def pagina():
     if not marts_prontas():
         aviso_sem_marts()
         return
-    st.caption("Os maiores gastos primeiro. Em **competência**, o seguro e o IPVA entram um pouco por dia e os "
-               "pneus um pouco por km; em **caixa**, no dia em que o dinheiro saiu.")
+    rec = custo_km.recomendacao()
+    if rec is not None:
+        st.subheader(f"Rodar 1 km hoje custa {brl(rec.custo_km_total)}")
+        custo_km.composicao(compacta=True)
+        with st.expander("Ver item por item e como é calculado"):
+            custo_km.explicar(rec)
+            custo_km.composicao()
+        st.divider()
+    st.subheader("Gastos do período")
+    st.caption("Os maiores gastos primeiro. Em **competência**, o seguro e o IPVA entram um pouco por dia e a "
+               "manutenção conforme o carro roda; em **caixa**, no dia em que o dinheiro saiu.")
 
     hoje = relogio.hoje()
     c1, c2 = st.columns(2)
@@ -62,7 +72,8 @@ def pagina():
 
     mov = consultar(f"select categoria, grupo, valor, dia from {tabela} "
                     f"where dia between :desde and :hoje{filtro_centro}", desde=desde, hoje=hoje, centro=centro)
-    if regime == "Competência" and st.toggle("Incluir depreciação e custo de oportunidade", value=True) is False:
+    tem_econ = (mov["grupo"] == "Custos econômicos").any()
+    if regime == "Competência" and tem_econ and not st.toggle("Incluir depreciação e custo de oportunidade", value=True):
         mov = mov[mov["grupo"] != "Custos econômicos"]
     gastos = mov[mov["valor"] < 0].assign(total=lambda d: -d["valor"].astype(float))
     if gastos.empty:
@@ -85,7 +96,9 @@ def pagina():
     k = st.columns(3)
     k[0].metric("Total de custos", brl(total))
     k[1].metric("Por dia", brl(total / dias))
-    k[2].metric("Por km rodado", brl(razao(total, km)))
+    k[2].metric("Gasto ÷ km do período", brl(razao(total, km)),
+                help="O que saiu no período dividido pelos km medidos nos abastecimentos do período. No começo do mês "
+                     "e com tanque ainda não fechado fica alto; o custo por km de referência é o do topo da tela.")
     k = st.columns(3)
     k[0].metric("Maior ofensor", g.index[0], f"{pct(g['fatia'].iloc[0])} do total", delta_color="off", delta_arrow="off")
     oitenta = int((g["acumulado"] < 0.8).sum()) + 1

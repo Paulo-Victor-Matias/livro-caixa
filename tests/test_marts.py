@@ -7,8 +7,13 @@ from livro_caixa import db
 def test_recomendacao_e_coerente(banco_exemplo):
     engine, _ = banco_exemplo
     r = db.consultar(engine, "select * from gold.mart_recomendacao").iloc[0]
-    assert float(r.equilibrio_km) == pytest.approx(float(r.custo_km_total) / float(r.ocupacao))
-    assert float(r.piso_km) < float(r.boa_km)
+    fator = float(r.ocupacao)
+    assert float(r.recusar_km) == pytest.approx(float(r.custo_km_variavel) / fator)
+    assert float(r.piso_km) == pytest.approx(float(r.custo_km_total) / fator)
+    assert float(r.boa_km) == pytest.approx(float(r.piso_km) + float(r.margem_boa_km))
+    meta_por_km = float(r.meta_lucro_hora) / (float(r.km_por_hora) * fator)
+    assert float(r.boa_meta_km) == pytest.approx(float(r.piso_km) + meta_por_km)
+    assert float(r.recusar_km) < float(r.piso_km) < float(r.boa_km)
     assert 0 < float(r.ocupacao) <= 1 and r.ocupacao_medida
     assert r.melhor_categoria == "Prioridade"  # o gerador paga 18% a mais na Prioridade
 
@@ -50,3 +55,43 @@ def test_dias_trabalhados_bate_com_turnos(banco_exemplo):
                (select count(*) from gold.mart_dias_trabalhados) as n,
                (select count(distinct data) from gold.fct_turnos where encerrado) as n_turnos""").iloc[0]
     assert float(r.dias) == pytest.approx(float(r.turnos)) and r.n == r.n_turnos
+
+
+def test_fixos_viram_custo_por_km_pelos_km_do_carro(banco_exemplo):
+    """Seguro, IPVA e parcela: R$ por dia ÷ km que o carro roda por dia (pessoal + apps)."""
+    engine, _ = banco_exemplo
+    km = db.consultar(engine, "select * from silver.int_km_medias").iloc[0]
+    itens = db.consultar(engine, "select * from silver.int_custo_km_itens where por_dia is not null")
+    assert km.km_dia_medido and not itens.empty
+    for item in itens.itertuples():
+        assert float(item.r_por_km) == pytest.approx(float(item.por_dia) / float(km.km_dia_medio))
+    parcela = itens[itens["componente"] == "Financiamento do carro"]
+    assert len(parcela) == 1  # parcela do mês, sem contar duas vezes
+
+
+def test_plano_de_manutencao_entra_no_custo_e_a_troca_nao_duplica(banco_exemplo):
+    engine, _ = banco_exemplo
+    itens = db.consultar(engine, "select * from gold.mart_composicao_custo_km")
+    oleo = itens[itens["componente"] == "Óleo e filtro do motor"]
+    assert len(oleo) == 1 and float(oleo["r_por_km"].iloc[0]) == pytest.approx(260 / 10_000)  # preço real da troca
+    # a troca registrada entra no caixa, mas não vira um segundo custo por km
+    assert not (itens["origem"] == "por_km").any()
+    trocas = db.consultar(engine, """select count(*) as n from raw.lancamentos
+                                     where rateio = 'plano' and plano_id is not null""")["n"]
+    assert int(trocas.iloc[0]) == 1
+
+
+def test_turno_sem_odometro_estima_km_pelas_horas(banco_exemplo):
+    engine, _ = banco_exemplo
+    r = db.consultar(engine, "select km_por_hora from silver.int_km_medias").iloc[0]
+    t = db.consultar(engine, "select * from silver.int_turnos_km where encerrado and km is not null limit 1").iloc[0]
+    assert float(t.km_usado) == float(t.km) and not t.km_estimado
+    assert float(r.km_por_hora) > 0
+
+
+def test_uso_do_carro_separa_apps_e_pessoal(banco_exemplo):
+    engine, _ = banco_exemplo
+    uso = db.consultar(engine, "select * from gold.mart_uso_carro where km_total is not null")
+    assert not uso.empty
+    assert ((uso["km_apps"] + uso["km_pessoal"]).astype(float) >= uso["km_total"].astype(float) - 0.01).all()
+    assert ((uso["parte_apps"].astype(float) > 0) & (uso["parte_apps"].astype(float) < 1)).all()

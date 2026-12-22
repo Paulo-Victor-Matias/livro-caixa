@@ -27,9 +27,13 @@ def get_engine(url: str | None = None) -> Engine:
     engine = create_engine(normalizar_url(url or os.getenv("DATABASE_URL") or LOCAL_PADRAO), pool_pre_ping=True)
 
     @event.listens_for(engine, "connect")
-    def _fuso(dbapi_conn, _registro):  # current_date e now() das views no fuso do usuário, não em UTC
+    def _sessao(dbapi_conn, _registro):
         with dbapi_conn.cursor() as cur:
+            # current_date e now() das views no fuso do usuário, não em UTC
             cur.execute(f"set time zone '{relogio.FUSO}'")
+            # as views do dbt viram consultas grandes; o JIT do Postgres gasta ~1 s compilando cada uma
+            # para economizar milissegundos. Desligado, as telas abrem até 100x mais rápido.
+            cur.execute("set jit = off")
         dbapi_conn.commit()
 
     return engine
@@ -102,7 +106,7 @@ RATEIOS_CATEGORIA = ("na_data", "periodo", "por_km")
 
 def categorias(engine: Engine, tipo: str | None = None, *, so_ativas: bool = True) -> pd.DataFrame:
     """Categorias do carro (as únicas que aparecem no app), as mais usadas primeiro."""
-    sql = """select c.id, c.nome, c.tipo, c.grupo, c.rateio_sugerido, c.ativo, c.criada_pelo_usuario,
+    sql = """select c.id, c.nome, c.tipo, c.grupo, c.rateio_sugerido, c.duracao_meses, c.ativo, c.criada_pelo_usuario,
                     (select count(*) from raw.lancamentos l where l.categoria_id = c.id) as usos
              from raw.categorias c join raw.centros_custo cc on cc.id = c.centro_custo_id
              where cc.nome = 'Carro'"""
@@ -134,6 +138,43 @@ def criar_categoria(engine: Engine, nome: str, tipo: str, *, rateio: str = "na_d
             insert into raw.categorias (nome, tipo, grupo, centro_custo_id, rateio_sugerido, criada_pelo_usuario)
             select :n, :t, :g, id, :r, true from raw.centros_custo where nome = 'Carro'
             returning id"""), {"n": nome, "t": tipo, "g": grupo, "r": rateio}).scalar())
+
+
+def plano_manutencao(engine: Engine) -> pd.DataFrame:
+    return consultar(engine, "select * from raw.manutencao_plano order by ativo desc, coalesce(vida_km, 1e9), item")
+
+
+def odometro_atual(engine: Engine) -> float | None:
+    """Maior odômetro conhecido: turnos e trocas do plano de manutenção."""
+    v = consultar(engine, """select greatest(
+                                 (select max(greatest(odometro_inicio, odometro_fim)) from raw.turnos),
+                                 (select max(ultima_troca_odometro) from raw.manutencao_plano)) as km""")["km"].iloc[0]
+    return None if pd.isna(v) else float(v)
+
+
+def registrar_troca(engine: Engine, plano_id: int, *, data: date, valor: float, odometro: float | None,
+                    vida_km: float | None = None, vida_meses: float | None = None, conta: str | None = None,
+                    veiculo: str | None = None) -> int:
+    """Troca feita (óleo, pneus...): atualiza o plano com o preço e a vida reais e lança no caixa.
+
+    O lançamento usa rateio 'plano': conta no caixa do dia, mas o custo por km continua vindo do plano,
+    para não cobrar a mesma troca duas vezes.
+    """
+    item = consultar(engine, "select * from raw.manutencao_plano where id = :i", i=plano_id)
+    if item.empty:
+        raise ValueError(f"Item {plano_id} não está no plano.")
+    item = item.iloc[0]
+    mudancas = {"preco": valor, "ultima_troca_data": data, "ultima_troca_odometro": odometro, "ativo": True}
+    if vida_km:
+        mudancas["vida_km"] = vida_km
+    if vida_meses:
+        mudancas["vida_meses"] = vida_meses
+    atualizar(engine, "manutencao_plano", plano_id, mudancas)
+    categoria = "Pneus" if "pneu" in item["item"].lower() else "Manutenção preventiva"
+    id_ = lancar(engine, data=data, descricao=f"Troca: {item['item']}", valor=valor, tipo="despesa",
+                 categoria=categoria, conta=conta, veiculo=veiculo, rateio="plano")
+    atualizar(engine, "lancamentos", id_, {"plano_id": plano_id})
+    return id_
 
 
 def atualizar_abastecimento(engine: Engine, lancamento_id: int, *, data: date, hora: time | None,

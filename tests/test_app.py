@@ -53,7 +53,7 @@ def test_painel_mostra_recomendacao(banco_exemplo, monkeypatch):
     at = AppTest.from_file(APP, default_timeout=90).run()
     abrir(at, "painel", "desempenho")
     rotulos = [m.label for m in at.metric]
-    assert "Aceite a partir de" in rotulos and "Lucro por hora" in rotulos
+    assert {"🔴 Recusar", "🟡 Mínimo", "🟢 Boa", "Lucro por hora"} <= set(rotulos)
 
 
 def test_app_pede_senha_e_mantem_conectado(banco_vazio, monkeypatch):
@@ -300,3 +300,36 @@ def test_despesa_com_categoria_nova(banco_vazio, monkeypatch):
     r = db.consultar(engine, """select c.nome, c.criada_pelo_usuario, l.valor from raw.lancamentos l
                                 join raw.categorias c on c.id = l.categoria_id""").iloc[0]
     assert r.nome == "Uber Shop" and r.criada_pelo_usuario and float(r.valor) == 32.9
+
+
+def test_registrar_troca_pela_tela_de_manutencao(banco_vazio, monkeypatch):
+    from livro_caixa import db
+
+    engine, at = _app_com_veiculo(banco_vazio, monkeypatch)
+    abrir(at, "gastos", "manutencao")
+    assert not at.exception and "Manutenção por km" in [m.label for m in at.metric]
+    at.selectbox(key="troca_item").set_value("Pneus (jogo de 4)").run()
+    at.number_input(key="troca_valor").set_value(1600.0)
+    at.number_input(key="troca_odometro").set_value(60120.0)
+    next(b for b in at.button if "Registrar troca" in b.label).click().run()
+    assert not at.exception
+    p = db.consultar(engine, "select * from raw.manutencao_plano where item = 'Pneus (jogo de 4)'").iloc[0]
+    assert float(p.preco) == 1600 and float(p.ultima_troca_odometro) == 60120
+    assert db.consultar(engine, "select count(*) as n from raw.lancamentos where rateio = 'plano'")["n"].iloc[0] == 1
+
+
+def test_parcela_do_financiamento_dura_um_mes(banco_vazio, monkeypatch):
+    from datetime import timedelta
+
+    from livro_caixa import db, relogio
+
+    engine, at = _app_com_veiculo(banco_vazio, monkeypatch)
+    abrir(at, "gastos", "despesa")
+    at.selectbox(key="cat_despesa").set_value("Financiamento do carro").run()
+    assert at.selectbox(key="duracao_Financiamento do carro").value == "1"
+    at.number_input(key="valor_despesa").set_value(750.0)
+    at.button(key="salvar_despesa").click().run()
+    r = db.consultar(engine, "select rateio, competencia_inicio, competencia_fim from raw.lancamentos").iloc[0]
+    hoje = relogio.hoje()
+    assert r.rateio == "periodo" and r.competencia_inicio == hoje
+    assert 27 <= (r.competencia_fim - hoje).days <= 30 and r.competencia_fim < hoje + timedelta(days=31)

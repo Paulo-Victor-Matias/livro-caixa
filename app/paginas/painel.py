@@ -6,6 +6,8 @@ import pandas as pd
 import streamlit as st
 from comum import APPS, aviso_sem_marts, brl, consultar, marts_prontas, meses_do_periodo, num, pct, razao
 
+from paginas import custo_km  # noqa: E402
+
 PERIODOS = ["Mês atual", "Últimos 3 meses", "Este ano", "Tudo"]
 
 
@@ -42,7 +44,7 @@ def _barras(g: pd.DataFrame, coluna: str, rotulo: str, ordem: list[str] | None =
         y=alt.Y(f"{rotulo}:Q", title=rotulo),
         tooltip=["grupo", alt.Tooltip(f"{rotulo}:Q", format=".2f")],
     ).properties(height=240)
-    st.altair_chart(grafico, use_container_width=True)
+    st.altair_chart(grafico, width="stretch")
 
 
 def _cascata(c: pd.DataFrame):
@@ -68,7 +70,7 @@ def _cascata(c: pd.DataFrame):
                         legend=None),
         tooltip=["etapa", alt.Tooltip("valor:Q", format=",.2f")],
     ).properties(height=260)
-    st.altair_chart(grafico, use_container_width=True)
+    st.altair_chart(grafico, width="stretch")
     st.caption(f"De cada R$ 100 pagos pelo passageiro: o app fica com {brl(100 * (passageiro - ganho) / passageiro)}, "
                f"rodar custa {brl(100 * custo / passageiro)} e sobram {brl(100 * lucro / passageiro)} "
                "(antes dos custos fixos).")
@@ -82,40 +84,22 @@ def pagina():
 
     rec = consultar("select * from gold.mart_recomendacao").iloc[0]
     st.subheader("O que buscar agora")
-    c1, c2, c3 = st.columns(3)
-    c1.metric("Recuse abaixo de", f"{brl(rec.equilibrio_km)}/km", help="Ponto de equilíbrio: custo por km ÷ ocupação")
-    c2.metric("Aceite a partir de", f"{brl(rec.piso_km)}/km")
-    c3.metric("Corrida boa", f"{brl(rec.boa_km)}/km")
-    linhas = [
-        f"- Rodar 1 km custa **{brl(rec.custo_km_total)}** com tudo incluído "
-        f"({brl(rec.custo_km_variavel)} só de combustível e desgaste).",
-        f"- **{pct(rec.ocupacao)}** dos km são com passageiro"
-        + (" (medido)." if rec.ocupacao_medida else " (estimativa: importe corridas com km para medir)."),
-    ]
+    custo_km.faixas(rec)
+    custo_km.explicar(rec)
+    linhas = []
     if pd.notna(rec.meta_ganho_hora):
         linhas.append(f"- Para lucrar **{brl(rec.meta_lucro_hora)}/h**, busque **{brl(rec.meta_ganho_hora)}/h** brutos "
                       f"(hoje: {brl(rec.ganho_hora)}/h brutos, {brl(rec.lucro_hora)}/h de lucro).")
     if rec.melhor_faixa:
-        base = "lucro/h" if rec.ranking_por_lucro else "ganho/h, até anotar os odômetros"
-        linhas.append(f"- Melhor horário: **{rec.melhor_faixa}** · melhor dia: **{rec.melhor_dia}** ({base}).")
+        linhas.append(f"- Melhor horário: **{rec.melhor_faixa}** · melhor dia: **{rec.melhor_dia}** (lucro/h).")
     if rec.melhor_categoria:
         linhas.append(f"- Categoria que mais paga por hora em viagem: **{rec.melhor_categoria}**.")
     st.markdown("\n".join(linhas))
     st.caption(f"Médias dos últimos {int(rec.janela_dias)} dias.")
-
-    comp = consultar("select * from gold.mart_composicao_custo_km order by tipo desc, r_por_km desc")
-    if len(comp) <= 1:
-        st.warning("O custo por km está considerando só o combustível. Lance seguro, IPVA, manutenção e pneus em "
-                   "**Gastos → Despesa** e informe o valor do carro em **Mais → Ajustes** para ver o custo real.")
     with st.expander("De onde vem o custo por km (item por item)", expanded=False):
-        if comp.empty:
-            st.info("Cadastre o veículo e os custos para ver a composição.")
-        else:
-            st.dataframe(comp.assign(r_por_km=comp["r_por_km"].map(lambda v: f"R$ {v:.4f}".replace(".", ",")))
-                         .rename(columns={"tipo": "Tipo", "componente": "Componente", "detalhe": "Detalhe",
-                                          "r_por_km": "R$ por km"}), hide_index=True, width="stretch")
-            por_tipo = comp.groupby("tipo")["r_por_km"].sum()
-            st.caption(" · ".join(f"{t}: {brl(v)}/km" for t, v in por_tipo.items()))
+        custo_km.composicao()
+    with st.expander("Uso do carro: apps x pessoal", expanded=False):
+        custo_km.uso_carro()
 
     st.divider()
     c1, c2 = st.columns(2)
@@ -130,7 +114,7 @@ def pagina():
     k = st.columns(3)
     k[0].metric("Ganho total", brl(tot["ganho_total"].sum()))
     k[1].metric("Horas", num(tot["horas"].sum()))
-    k[2].metric("Km (com odômetro)", num(tot["km"].sum(), 0))
+    k[2].metric("Km (com estimados)", num(tot["km"].sum(), 0))
     tem_km = bool(tot["turnos_com_km"].sum())
     combustivel, desgaste, fixos = (tot[c].sum() for c in ("custo_combustivel", "custo_desgaste", "custo_fixo"))
     custos = combustivel + desgaste + fixos
@@ -140,8 +124,8 @@ def pagina():
     k[2].metric("Ganho por hora", brl(razao(tot["ganho_total"].sum(), tot["horas"].sum())))
     k = st.columns(3)
     k[0].metric("Custos", brl(custos) if tem_km else "–",
-                help="Combustível + desgaste (manutenção e pneus por km) + parte do app nos custos fixos, "
-                     "nos turnos com odômetro.")
+                help="Combustível + desgaste (plano de manutenção) + custos do tempo (seguro, IPVA, parcela) "
+                     "proporcionais aos km de cada turno.")
     k[1].metric("Custo por hora", brl(razao(custos, tot["horas_com_km"].sum())))
     k[2].metric("Custo por km", brl(razao(custos, tot["km"].sum())))
     if tem_km:

@@ -33,7 +33,7 @@ def pagina():
 
     sel = df[(df["mes"] == mes) & (df["regime"] == regime)]
     sel = sel[sel["centro_custo"] == centro]
-    if regime == "Competência":
+    if regime == "Competência" and (sel["grupo"] == "Custos econômicos").any():
         incluir_econ = st.toggle("Incluir custos econômicos (depreciação e custo de oportunidade)", value=True)
         if not incluir_econ:
             sel = sel[sel["grupo"] != "Custos econômicos"]
@@ -65,4 +65,4 @@ def pagina():
         color=alt.Color("regime:N", scale=alt.Scale(range=["#1f8a70", "#7f77dd"]), title=None),
         tooltip=["regime", alt.Tooltip("valor:Q", format=",.2f")],
     ).properties(height=260)
-    st.altair_chart(grafico, use_container_width=True)
+    st.altair_chart(grafico, width="stretch")

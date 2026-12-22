@@ -5,10 +5,10 @@ from datetime import datetime
 
 import pandas as pd
 import streamlit as st
-from comum import brl, consultar, ir, num
+from comum import brl, consultar, engine, ir, num
 
-from livro_caixa import relogio
-from paginas import chat
+from livro_caixa import db, relogio
+from paginas import chat, custo_km
 
 
 def _turno_aberto():
@@ -35,21 +35,26 @@ def _cartao_turno() -> None:
 
 
 def _cartao_aceite() -> None:
+    rec = custo_km.recomendacao()
+    if rec is not None:
+        custo_km.faixas(rec, compacto=True)
+
+
+def _alertas_manutencao() -> None:
+    """Itens do plano perto da troca (pelo último odômetro conhecido)."""
     try:
-        rec = consultar("select piso_km, boa_km, equilibrio_km, meta_ganho_hora from gold.mart_recomendacao")
-    except Exception:  # views ainda não publicadas
+        plano = consultar("""select item, vida_km, ultima_troca_odometro from raw.manutencao_plano
+                             where ativo and vida_km is not null and ultima_troca_odometro is not null""")
+    except Exception:
         return
-    if rec.empty or rec["piso_km"].iloc[0] is None:
+    odo = db.odometro_atual(engine())
+    if plano.empty or odo is None:
         return
-    r = rec.iloc[0]
-    with st.container(border=True):
-        st.markdown("**Vale aceitar a corrida?** (R$ por km, contando o km até o passageiro)")
-        c = st.columns(3)
-        c[0].metric("🔴 Recusar", brl(r.equilibrio_km), help="Abaixo disso você paga para rodar.")
-        c[1].metric("🟡 Mínimo", brl(r.piso_km))
-        c[2].metric("🟢 Boa", brl(r.boa_km))
-        if r.meta_ganho_hora:
-            st.caption(f"Para bater a sua meta de lucro, o ganho precisa ficar perto de {brl(r.meta_ganho_hora)} por hora.")
+    plano["faltam"] = plano["ultima_troca_odometro"].astype(float) + plano["vida_km"].astype(float) - odo
+    perto = plano[plano["faltam"] < 1000].sort_values("faltam")
+    for r in perto.itertuples():
+        quando = f"passou {num(-r.faltam, 0)} km" if r.faltam < 0 else f"faltam {num(r.faltam, 0)} km"
+        st.warning(f"🔧 **{r.item}**: {quando} para a troca.")
 
 
 def _numeros() -> None:
@@ -76,18 +81,18 @@ def _numeros() -> None:
 
 
 def _atalhos() -> None:
-    c = st.columns(3)
-    c[0].button("⛽ Abastecer", width="stretch", key="ir_abastecer", on_click=ir, args=("gastos",),
-                kwargs={"sub_gastos": "abastecer"})
-    c[1].button("💸 Despesa", width="stretch", key="ir_despesa", on_click=ir, args=("gastos",),
-                kwargs={"sub_gastos": "despesa"})
-    c[2].button("✏️ Corrigir", width="stretch", key="ir_corrigir", on_click=ir, args=("mais",),
-                kwargs={"sub_mais": "corrigir"})
+    botoes = [("⛽ Abastecer", "gastos", {"sub_gastos": "abastecer"}), ("💸 Despesa", "gastos", {"sub_gastos": "despesa"}),
+              ("🔧 Manutenção", "gastos", {"sub_gastos": "manutencao"}), ("✏️ Corrigir", "mais", {"sub_mais": "corrigir"})]
+    for linha in (botoes[:2], botoes[2:]):
+        c = st.columns(2)
+        for col, (rotulo, aba, sub) in zip(c, linha, strict=True):
+            col.button(rotulo, width="stretch", key=f"ir_{sub[next(iter(sub))]}", on_click=ir, args=(aba,), kwargs=sub)
 
 
 def pagina():
     st.markdown(f"#### {relogio.agora():%d/%m} · {['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'][relogio.hoje().weekday()]}")
     _cartao_turno()
+    _alertas_manutencao()
     _numeros()
     _cartao_aceite()
     _atalhos()

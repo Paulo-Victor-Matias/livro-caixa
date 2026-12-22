@@ -7,5 +7,7 @@ select
     max(valor) filter (where chave = 'margem_boa_km')                as margem_boa_km,
     max(valor) filter (where chave = 'custo_combustivel_padrao_km')  as custo_combustivel_padrao_km,
     max(valor) filter (where chave = 'meta_lucro_hora')              as meta_lucro_hora,
-    max(valor) filter (where chave = 'janela_dias')::int             as janela_dias
+    max(valor) filter (where chave = 'janela_dias')::int             as janela_dias,
+    coalesce(max(valor) filter (where chave = 'km_mes_padrao'), 3000)    as km_mes_padrao,
+    coalesce(max(valor) filter (where chave = 'km_ate_passageiro'), 1.5) as km_ate_passageiro
 from {{ source('raw', 'parametros') }}

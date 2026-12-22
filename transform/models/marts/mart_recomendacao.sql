@@ -1,9 +1,25 @@
--- O que buscar: ponto de equilíbrio, piso de aceite, meta de ganho por hora e melhores escolhas.
+-- O que buscar: as faixas de aceite por km do card, a meta de ganho por hora e as melhores escolhas.
+--   recusar = só o custo variável (abaixo disso a corrida não paga nem o combustível e o desgaste)
+--   piso    = custo total do km (variável + fixos diluídos pelos km que o carro roda)
+--   boa     = piso + margem fixa por km            (opção A)
+--   boa_meta= piso + meta de lucro/h ÷ km por hora (opção B)
+-- Tudo dividido pelo fator do card, porque nem todo km rodado aparece no R$/km da oferta.
 with par as (select * from {{ ref('stg_parametros') }}),
+km as (select * from {{ ref('int_km_medias') }}),
 custo as (
     select coalesce(sum(r_por_km), 0) as custo_km_total,
-           coalesce(sum(r_por_km) filter (where tipo = 'Variável'), 0) as custo_km_variavel
-    from {{ ref('mart_composicao_custo_km') }}
+           coalesce(sum(r_por_km) filter (where tipo = 'Variável'), 0) as custo_km_variavel,
+           coalesce(sum(r_por_km) filter (where tipo <> 'Variável'), 0) as custo_km_fixo,
+           coalesce(sum(por_dia) filter (where tipo <> 'Variável'), 0)  as fixos_dia
+    from {{ ref('int_custo_km_itens') }}
+),
+uso as (
+    -- parte dos km do carro que foi nos apps (km dos turnos ÷ km totais, nos dias medidos)
+    select {{ divide('sum(t.km_usado)', 'sum(k.km)') }} as parte_apps
+    from (select dia, sum(km_dia) as km from {{ ref('int_km_combustivel_diario') }}, par
+          where dia > current_date - par.janela_dias group by dia) k
+    left join (select data, sum(km_usado) as km_usado from {{ ref('int_turnos_km') }} group by data) t
+        on t.data = k.dia
 ),
 janela as (
     select t.* from {{ ref('fct_turnos') }} t, par
@@ -42,21 +58,26 @@ categorias as (
 select
     c.custo_km_total,
     c.custo_km_variavel,
+    c.custo_km_fixo,
     o.ocupacao,
     o.ocupacao_medida,
-    {{ divide('c.custo_km_total', 'o.ocupacao') }}                        as equilibrio_km,
-    {{ divide('c.custo_km_total', 'o.ocupacao') }} + par.margem_minima_km as piso_km,
+    {{ divide('c.custo_km_variavel', 'o.ocupacao') }}                     as recusar_km,
+    {{ divide('c.custo_km_total', 'o.ocupacao') }}                        as piso_km,
     {{ divide('c.custo_km_total', 'o.ocupacao') }} + par.margem_boa_km    as boa_km,
+    {{ divide('c.custo_km_total', 'o.ocupacao') }}
+        + {{ divide('par.meta_lucro_hora', 'km.km_por_hora * o.ocupacao') }} as boa_meta_km,
+    par.margem_boa_km,
+    km.km_dia_medio * 30.4                                                as km_mes,
+    km.km_dia_medido,
+    km.km_por_hora,
+    km.turnos_com_odometro,
+    u.parte_apps,
     par.meta_lucro_hora,
     par.meta_lucro_hora + ch.custo_hora                                   as meta_ganho_hora,
     ch.lucro_hora,
     ch.ganho_hora,
     b.usa_lucro                                                           as ranking_por_lucro,
-    (select avg(tx.custos_fixos_dia) from {{ ref('int_taxas_custo_diarias') }} tx
-      where tx.dia between current_date - 29 and current_date
-        and tx.veiculo_id = (select min(veiculo_id) from {{ ref('stg_veiculos') }} where ativo)
-    )                                                                     as fixos_dia,
-    par.percentual_fixo_app,
+    c.fixos_dia,
     (select grupo from faixas where valor is not null order by valor desc limit 1)     as melhor_faixa,
     (select grupo from dias where valor is not null order by valor desc limit 1)       as melhor_dia,
     (select grupo from categorias where valor is not null order by valor desc limit 1) as melhor_categoria,
@@ -66,3 +87,5 @@ cross join {{ ref('int_ocupacao') }} o
 cross join par
 cross join custo_hora ch
 cross join base_ranking b
+cross join km
+cross join uso u

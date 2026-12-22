@@ -107,3 +107,32 @@ def test_criar_categoria_com_nome_livre(banco_vazio):
     assert cats["nome"].iloc[0] == "Uber Shop"  # a mais usada aparece primeiro
     with pytest.raises(ValueError):
         db.criar_categoria(engine, "   ", "despesa")
+
+
+def test_registrar_troca_atualiza_o_plano_e_lanca_no_caixa(banco_vazio):
+    from datetime import date
+
+    from livro_caixa import db
+
+    engine, _ = banco_vazio
+    db.inserir(engine, "veiculos", {"apelido": "Carro"})
+    oleo = int(db.consultar(engine, "select id from raw.manutencao_plano where item like 'Óleo%'")["id"].iloc[0])
+    id_ = db.registrar_troca(engine, oleo, data=date(2026, 12, 22), valor=280, odometro=60_120, vida_km=8_000,
+                             veiculo="Carro")
+    p = db.consultar(engine, "select * from raw.manutencao_plano where id = :i", i=oleo).iloc[0]
+    assert (float(p.preco), float(p.vida_km), float(p.ultima_troca_odometro)) == (280, 8000, 60120)
+    lanc = db.consultar(engine, "select * from raw.lancamentos where id = :i", i=id_).iloc[0]
+    assert (lanc.rateio, int(lanc.plano_id), float(lanc.valor)) == ("plano", oleo, 280)
+    assert db.odometro_atual(engine) == 60120
+
+
+def test_categorias_sabem_quanto_tempo_duram(banco_vazio):
+    from livro_caixa import db
+
+    engine, _ = banco_vazio
+    c = db.categorias(engine).set_index("nome")
+    assert c.loc["Financiamento do carro", "rateio_sugerido"] == "periodo"
+    assert float(c.loc["Financiamento do carro", "duracao_meses"]) == 1
+    assert float(c.loc["IPVA e licenciamento", "duracao_meses"]) == 12
+    assert c.loc["Pneus", "rateio_sugerido"] == "plano"
+    assert db.parametros(engine)["incluir_custos_economicos"] == 0  # visão caixa

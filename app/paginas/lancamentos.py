@@ -5,18 +5,11 @@ from datetime import time, timedelta
 
 import pandas as pd
 import streamlit as st
-from comum import APPS, brl, consultar, engine, num, veiculos
+from comum import APPS, brl, consultar, engine, ir, num, veiculos
 
 from livro_caixa import db, relogio
 
 UM_MINUTO = timedelta(minutes=1)
-RATEIOS = {
-    "na_data": "Na data (tudo de uma vez)",
-    "periodo": "Por período (ex.: seguro, IPVA, plano mensal)",
-    "por_km": "Por km rodado (ex.: pneus, óleo, freios)",
-    "consumo": "Consumo de combustível",
-}
-
 
 def _agora() -> time:
     return relogio.hora_atual()
@@ -162,6 +155,15 @@ def pagina_abastecimento():
 
 # ------------------------------------------------------------ lançamento ----
 NOVA = "➕ Criar categoria nova"
+DURACOES = {"na_data": "Entra de uma vez (lanche, multa, conserto)", "1": "1 mês (parcela, plano, lavagem mensal)",
+            "3": "3 meses", "6": "6 meses", "12": "12 meses (seguro, IPVA, acessórios)", "24": "24 meses (celular)",
+            "36": "36 meses", "outro": "Outro período (escolher as datas)"}
+
+
+def _somar_meses(d, meses: int):
+    ano, mes = divmod(d.month - 1 + meses, 12)
+    from calendar import monthrange
+    return d.replace(year=d.year + ano, month=mes + 1, day=min(d.day, monthrange(d.year + ano, mes + 1)[1]))
 GRUPOS_DESPESA = ["Manutenção e pneus", "Seguro e documentos", "Financiamento", "Outros do carro"]
 
 
@@ -195,19 +197,34 @@ def pagina_gasto(tipo: str = "despesa"):
 
     rateio, ini, fim, vida, previsto = "na_data", None, None, None, False
     if despesa:
-        sugerido = por_nome[escolha].rateio_sugerido if escolha in por_nome else "na_data"
-        opcoes = [r for r in RATEIOS if r != "consumo"]
-        rateio = st.selectbox("Como esse custo entra na conta?", opcoes,
-                              index=opcoes.index(sugerido) if sugerido in opcoes else 0, format_func=RATEIOS.get,
-                              key=f"rateio_{tipo}_{escolha}")
-        if rateio == "periodo":
-            c1, c2 = st.columns(2)
-            ini = c1.date_input("Vale de", d, format="DD/MM/YYYY", key="ini_gasto")
-            fim = c2.date_input("Até", d + timedelta(days=364), format="DD/MM/YYYY", key="fim_gasto")
-        elif rateio == "por_km":
-            vida = st.number_input("Dura quantos km", min_value=0.0, step=1000.0, value=10_000.0, key="vida_gasto")
+        cat = por_nome.get(escolha)
+        if cat is not None and cat.rateio_sugerido == "plano":
+            rateio = "plano"
+            st.info("Troca de óleo, pneus, freios... o custo por km dessas peças já vem do **plano de manutenção**. "
+                    "Aqui o valor entra só no caixa. Para atualizar o preço e o odômetro da troca, use a aba "
+                    "**🔧 Manutenção**.")
+            st.button("Registrar pela Manutenção", key="ir_manutencao_gasto", on_click=ir, args=("gastos",),
+                      kwargs={"sub_gastos": "manutencao"})
+        else:
+            sugerido = ("na_data" if cat is None or cat.rateio_sugerido != "periodo"
+                        else str(int(cat.duracao_meses)) if pd.notna(cat.duracao_meses) else "12")
+            opcoes = list(DURACOES)
+            duracao = st.selectbox("Quanto tempo isso dura?", opcoes,
+                                   index=opcoes.index(sugerido) if sugerido in opcoes else 0,
+                                   format_func=DURACOES.get, key=f"duracao_{escolha}",
+                                   help="O valor é diluído nesse tempo e entra no custo por km conforme o carro roda.")
+            if duracao == "outro":
+                rateio = "periodo"
+                c1, c2 = st.columns(2)
+                ini = c1.date_input("Vale de", d, format="DD/MM/YYYY", key="ini_gasto")
+                fim = c2.date_input("Até", d + timedelta(days=364), format="DD/MM/YYYY", key="fim_gasto")
+            elif duracao != "na_data":
+                rateio, ini = "periodo", d
+                fim = _somar_meses(d, int(duracao)) - timedelta(days=1)
+                st.caption(f"Vale de {ini:%d/%m/%Y} a {fim:%d/%m/%Y}: "
+                           f"{brl(valor / ((fim - ini).days + 1) if valor else 0)} por dia.")
         previsto = st.toggle("É uma reserva (ainda não paguei, mas quero contar no custo)", value=False,
-                             help="Ex.: guardar para os pneus. Entra no custo por km, não no caixa.",
+                             help="Ex.: guardar para o IPVA do ano que vem. Entra no custo, não no caixa.",
                              key="previsto_gasto")
 
     veic = veiculos()

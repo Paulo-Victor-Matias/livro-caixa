@@ -16,7 +16,8 @@ select
     l.competencia_inicio,
     l.competencia_fim,
     l.vida_util_km,
-    l.origem
+    l.origem,
+    l.plano_id
 from {{ source('raw', 'lancamentos') }} l
 join {{ source('raw', 'categorias') }} cat on cat.id = l.categoria_id
 join {{ source('raw', 'centros_custo') }} cc on cc.id = l.centro_custo_id

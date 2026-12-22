@@ -4,15 +4,18 @@ from __future__ import annotations
 import streamlit as st
 from comum import abas, sair
 
-from paginas import buscar, cadastros, custos, importar, lancamentos, painel, projecao, resultado
+from paginas import buscar, cadastros, custos, importar, lancamentos, manutencao, painel, projecao, resultado
 
 
 def gastos():
-    sub = abas("sub_gastos", {"abastecer": "⛽ Abastecer", "despesa": "💸 Despesa", "ganho": "💰 Ganho extra"})
+    sub = abas("sub_gastos", {"abastecer": "⛽ Abastecer", "despesa": "💸 Despesa", "manutencao": "🔧 Manut.",
+                              "ganho": "💰 Ganho"})
     if sub == "abastecer":
         lancamentos.pagina_abastecimento()
     elif sub == "despesa":
         lancamentos.pagina_gasto("despesa")
+    elif sub == "manutencao":
+        manutencao.pagina()
     else:
         lancamentos.pagina_gasto("receita")
 

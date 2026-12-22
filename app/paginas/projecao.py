@@ -1,6 +1,7 @@
 """Projeções e metas: quanto vou ganhar e quanto preciso rodar para chegar lá."""
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date, timedelta
 
 import altair as alt
@@ -9,11 +10,6 @@ import streamlit as st
 from comum import aviso_sem_marts, brl, consultar, marts_prontas, num, pct
 
 from livro_caixa import projecao, relogio
-
-
-def _fixos_por_dia(rec) -> tuple[float, float]:
-    total = float(rec.fixos_dia or 0)
-    return total, total * float(rec.percentual_fixo_app or 0)
 
 
 def _cabecalho(h: projecao.Historico, janela: int) -> None:
@@ -31,18 +27,23 @@ def _cabecalho(h: projecao.Historico, janela: int) -> None:
                 "15 a 20 dias trabalhados.")
 
 
-def _escolher_fixos(rec, chave: str) -> tuple[float, str]:
-    total, do_app = _fixos_por_dia(rec)
-    opcao = st.radio("Custos fixos do carro (seguro, IPVA, depreciação...)",
-                     [f"Só a parte do app ({pct(rec.percentual_fixo_app)})", "Todos", "Não descontar"],
-                     horizontal=True, key=chave,
-                     help="O app considera que parte do carro é uso pessoal. 'Todos' mostra o que sobra "
-                          "se o carro inteiro tiver que ser pago pelas corridas.")
-    if opcao == "Todos":
-        return total, opcao
+def _escolher_fixos(h: projecao.Historico, rec, chave: str) -> tuple[projecao.Historico, float]:
+    """Como descontar os custos do tempo (seguro, IPVA, parcela, eventuais).
+
+    Devolve o histórico ajustado e quanto descontar por dia corrido além disso.
+    """
+    opcao = st.radio("Custos do tempo (seguro, IPVA, parcela...)",
+                     ["Pelos km rodados nos apps", "Do carro inteiro", "Não descontar"], horizontal=True, key=chave,
+                     help="Pelos km: cada km de corrida carrega a sua parte (o resto fica com o uso pessoal). "
+                          "Carro inteiro: como se as corridas tivessem que pagar todos os custos do carro.")
     if opcao == "Não descontar":
-        return 0.0, opcao
-    return do_app, opcao
+        return h, 0.0
+    if opcao == "Do carro inteiro":
+        return h, float(rec.fixos_dia or 0)
+    km_hora = float(rec.km_por_hora) if pd.notna(rec.km_por_hora) else (
+        h.custo_var_hora / float(rec.custo_km_variavel) if rec.custo_km_variavel else 0.0)
+    fixo_hora = float(rec.custo_km_fixo or 0) * km_hora
+    return replace(h, lucro_hora=h.lucro_hora - fixo_hora), 0.0
 
 
 def _aba_projecao(h: projecao.Historico, rec, dias_hist: pd.DataFrame) -> None:
@@ -50,7 +51,7 @@ def _aba_projecao(h: projecao.Historico, rec, dias_hist: pd.DataFrame) -> None:
     modo = st.radio("Projetar", ["Por dias de trabalho", "Até uma data"], horizontal=True)
     c1, c2 = st.columns(2)
     horas_dia = c2.slider("Horas por dia", 1.0, 14.0, float(round(h.horas_dia * 2) / 2), 0.5, format="%.1f h")
-    fixos_dia, _ = _escolher_fixos(rec, "fixos_proj")
+    h, fixos_dia = _escolher_fixos(h, rec, "fixos_proj")
 
     if modo == "Por dias de trabalho":
         n = c1.segmented_control("Dias de trabalho", [5, 10, 20, 30], default=10) or 10
@@ -93,12 +94,12 @@ def _aba_projecao(h: projecao.Historico, rec, dias_hist: pd.DataFrame) -> None:
                                  alt.Tooltip("provavel:Q", format=",.0f", title="Provável"),
                                  alt.Tooltip("baixo:Q", format=",.0f", title="Conservador"),
                                  alt.Tooltip("alto:Q", format=",.0f", title="Otimista")])
-    st.altair_chart((faixa + linha).properties(height=260), use_container_width=True)
+    st.altair_chart((faixa + linha).properties(height=260), width="stretch")
 
     if inicio.month == hoje.month and datas[-1].month == hoje.month:
         mes = dias_hist[pd.to_datetime(dias_hist["data"]).dt.month == hoje.month]
-        feito = float(mes["lucro_operacional"].fillna(0).sum()) - fixos_dia * (hoje.day - 1)
-        st.caption(f"Já feito neste mês (lucro operacional menos fixos até ontem): {brl(feito)}. "
+        feito = float(mes["lucro"].fillna(mes["lucro_operacional"]).fillna(0).sum()) - fixos_dia * (hoje.day - 1)
+        st.caption(f"Já feito neste mês (lucro dos turnos): {brl(feito)}. "
                    f"Fechamento previsto do mês: **{brl(feito + p.lucro)}**.")
 
 
@@ -107,7 +108,9 @@ def _aba_meta(h: projecao.Historico, rec, dias_hist: pd.DataFrame) -> None:
     meta = c1.number_input("Quero de lucro líquido por mês (R$)", 0.0, 50000.0, 4000.0, 100.0, format="%.0f")
     folga = c2.radio("Margem de segurança", ["Na média (50%)", "Com folga (80% de chance)"],
                      help="Com folga considera que alguns dias rendem menos que a média.")
-    fixos_dia, _ = _escolher_fixos(rec, "fixos_meta")
+    h_base = h
+    h, fixos_dia = _escolher_fixos(h, rec, "fixos_meta")
+    fixo_hora = h_base.lucro_hora - h.lucro_hora
     fixos_mes = fixos_dia * 30
     chance = 0.8 if folga.startswith("Com folga") else 0.5
 
@@ -131,7 +134,7 @@ def _aba_meta(h: projecao.Historico, rec, dias_hist: pd.DataFrame) -> None:
                  alt.Tooltip("ganho_bruto:Q", format=",.0f", title="Ganho bruto")],
     ).properties(height=240)
     regra = alt.Chart(pd.DataFrame({"y": [h.horas_dia]})).mark_rule(strokeDash=[4, 4]).encode(y="y:Q")
-    st.altair_chart(graf + regra, use_container_width=True)
+    st.altair_chart(graf + regra, width="stretch")
     st.caption(f"Linha tracejada: suas {num(h.horas_dia)} h por dia de hoje.")
     mostrar = pd.DataFrame({
         "Dias no mês": tabela["dias"], "Horas por dia": tabela["horas_dia"].map(lambda v: num(v)),
@@ -154,7 +157,7 @@ def _aba_meta(h: projecao.Historico, rec, dias_hist: pd.DataFrame) -> None:
                             and mes >= current_date - interval '90 days'
                           group by grupo having sum(horas_com_km) > 0""")
     if len(faixas) > 1:
-        faixas["lucro_op_hora"] = faixas["lucro_hora"] + faixas["fixo_hora"]
+        faixas["lucro_op_hora"] = faixas["lucro_hora"] + faixas["fixo_hora"] - fixo_hora
         melhor = faixas.sort_values("lucro_op_hora", ascending=False).iloc[0]
         if melhor.lucro_op_hora > h.lucro_hora:
             horas_melhor = (meta + fixos_mes) / float(melhor.lucro_op_hora)

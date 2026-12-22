@@ -51,16 +51,20 @@ def pagina():
     p = db.parametros(e)
     with st.form("params"):
         novos = {
-            "percentual_fixo_app": st.slider("Quanto do uso do carro é para os apps", 0, 100,
-                                             int(p["percentual_fixo_app"] * 100), format="%d%%",
-                                             help="Seguro, IPVA e depreciação entram no custo das corridas nessa "
-                                                  "proporção. Se o carro é só para rodar, use 100%.") / 100,
-            "incluir_custos_economicos": float(st.toggle("Incluir depreciação e custo de oportunidade no custo por km",
-                                                         value=bool(p["incluir_custos_economicos"]))),
+            "incluir_custos_economicos": float(st.toggle(
+                "Visão econômica: depreciação e custo de oportunidade no lugar da parcela",
+                value=bool(p["incluir_custos_economicos"]),
+                help="Desligado (visão caixa): o custo do carro é a parcela do financiamento que você lança. "
+                     "Ligado: soma a perda de valor do carro e o rendimento que o dinheiro teria. Não use os dois "
+                     "com a parcela lançada, senão o carro é cobrado duas vezes.")),
             "meta_lucro_hora": st.number_input("Meta de lucro por hora (R$)", value=p["meta_lucro_hora"], step=1.0),
-            "margem_minima_km": st.number_input("Margem mínima por km para aceitar (R$)", value=p["margem_minima_km"], step=0.01),
-            "margem_boa_km": st.number_input("Margem de corrida boa por km (R$)", value=p["margem_boa_km"], step=0.01),
-            "ocupacao_padrao": st.slider("Km com passageiro (estimativa até haver dados)", 30, 100,
+            "margem_boa_km": st.number_input("Margem da corrida boa por km do card (R$)", value=p["margem_boa_km"],
+                                             step=0.05),
+            "km_ate_passageiro": st.number_input("Km médio até o passageiro", value=float(p.get("km_ate_passageiro", 1.5)),
+                                                 step=0.1, help="O card da Uber já inclui esse trecho no R$/km."),
+            "km_mes_padrao": st.number_input("Km por mês do carro (até medir pelos abastecimentos)",
+                                             value=float(p.get("km_mes_padrao", 3000)), step=100.0),
+            "ocupacao_padrao": st.slider("Fator do card (estimativa até haver dados)", 30, 100,
                                          int(p["ocupacao_padrao"] * 100), format="%d%%") / 100,
             "custo_combustivel_padrao_km": st.number_input("Combustível R$/km antes do 1º tanque cheio",
                                                            value=p["custo_combustivel_padrao_km"], step=0.01),
