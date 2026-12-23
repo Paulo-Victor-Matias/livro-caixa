@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pandas as pd
 import streamlit as st
-from comum import brl, consultar, engine, num, veiculos
+from comum import brl, consultar, engine, fragmento, num, veiculos
 
 from livro_caixa import db, relogio
 
@@ -18,6 +18,7 @@ def _situacao(faltam) -> str:
     return f"🟢 Faltam {num(faltam, 0)} km"
 
 
+@fragmento
 def pagina():
     e = engine()
     st.title("🔧 Manutenção")
@@ -86,7 +87,7 @@ def pagina():
     item = st.selectbox("Item", list(nomes), key="troca_item")
     atual = plano.set_index("id").loc[nomes[item]]
     contas = consultar("select nome from raw.contas order by id")["nome"].tolist()
-    with st.form("registrar_troca", clear_on_submit=True):
+    with st.form("registrar_troca", clear_on_submit=True, enter_to_submit=False):
         c1, c2 = st.columns(2)
         data = c1.date_input("Data", relogio.hoje(), format="DD/MM/YYYY")
         valor = c2.number_input("Valor pago (R$)", min_value=0.0, step=10.0, value=float(atual["preco"]),

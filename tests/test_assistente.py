@@ -136,3 +136,35 @@ def test_categoria_escondida_nao_e_usada():
 def test_lanche_vira_alimentacao_no_turno():
     r = a.interpretar("lanche 18", HOJE)
     assert (r.intencao, r.categoria, r.valor) == ("despesa", "Alimentação no turno", 18)
+
+
+def test_encerrar_com_uber_e_99_soma_o_total_e_guarda_a_parte_da_99():
+    r = a.interpretar("encerrar turno 52420 uber 150 99 80 promo 20 18 corridas", HOJE)
+    assert (r.app, r.ganhos, r.promocoes, r.qtd_corridas, r.odometro) == ("Uber + 99", 230, 20, 18, 52420)
+    assert a.parte_99(r) == {"ganhos_99": 80, "promocoes_99": None, "corridas_99": None}
+    assert "99 R$ 80,00" in a.resumo(r, HOJE)
+
+
+def test_total_e_parte_da_uber_dao_a_99_pela_diferenca():
+    r = a.interpretar("encerrar turno ganhei 230 uber 150 18 corridas", HOJE)
+    assert (r.ganhos, r.qtd_corridas) == (230, 18)  # '18 corridas' sem 'em/com' é o total
+    assert a.parte_99(r)["ganhos_99"] == 80
+
+
+def test_corridas_e_promocao_por_app():
+    r = a.interpretar("encerrar turno uber 150 em 10 corridas 99 80 com 6 corridas promo uber 15", HOJE)
+    assert (r.ganhos, r.qtd_corridas, r.promocoes) == (230, 16, 15)
+    assert a.parte_99(r) == {"ganhos_99": 80, "promocoes_99": 0, "corridas_99": 6}
+
+
+def test_so_um_app_sem_total_pergunta_o_total():
+    r = a.interpretar("encerrar turno uber 150", HOJE)
+    p = perguntar(r, [(7, "18/12 · Uber + 99")])
+    assert p.campo == "odometro"
+    a.aplicar_resposta(r, "odometro", None)
+    assert "Uber + 99" in perguntar(r, [(7, "18/12 · Uber + 99")]).texto
+
+
+def test_99_reais_nao_vira_app():
+    r = a.interpretar("encerrar turno ganhei 99 reais 5 corridas", HOJE)
+    assert (r.ganhos, r.qtd_corridas, r.por_app) == (99, 5, {})

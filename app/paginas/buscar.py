@@ -78,7 +78,7 @@ def _editar_turno(turno_id: int) -> None:
     def _n(v):
         return None if v is None or pd.isna(v) else float(v)
 
-    with st.form(f"editar_turno_{turno_id}"):
+    with st.form(f"editar_turno_{turno_id}", enter_to_submit=False):
         c1, c2 = st.columns(2)
         data = c1.date_input("Data", t["data"], format="DD/MM/YYYY")
         app = c2.selectbox("App", ["Uber", "99", "Uber + 99"], index=["Uber", "99", "Uber + 99"].index(t["app"]))
@@ -92,14 +92,27 @@ def _editar_turno(turno_id: int) -> None:
                                 format="%.2f")
         qtd = c1.number_input("Corridas", value=None if pd.isna(t["qtd_corridas"]) else int(t["qtd_corridas"]),
                               min_value=0, step=1)
+        with st.expander("Parte da 99 (turno Uber + 99)", expanded=pd.notna(t["ganhos_99"])):
+            st.caption("Vazio = o app calcula pelo relatório da Uber. Ignorado se o app não for Uber + 99.")
+            d1, d2, d3 = st.columns(3)
+            g99 = d1.number_input("Ganhos 99", value=_n(t["ganhos_99"]), min_value=0.0, step=0.01, format="%.2f")
+            p99 = d2.number_input("Promo 99", value=_n(t["promocoes_99"]), min_value=0.0, step=0.01, format="%.2f")
+            n99 = d3.number_input("Corridas 99", value=None if pd.isna(t["corridas_99"]) else int(t["corridas_99"]),
+                                  min_value=0, step=1)
         salvar = st.form_submit_button("💾 Salvar correção", type="primary", width="stretch")
     if salvar:
         if odo_i is not None and odo_f is not None and odo_f <= odo_i:
             st.error("O odômetro de chegada precisa ser maior que o de saída.")
             return
+        misto = app == "Uber + 99"
+        if misto and ((g99 or 0) > (ganhos or 0) or (p99 or 0) > promo or (n99 or 0) > (qtd or 0)):
+            st.error("A parte da 99 não pode passar do total do turno.")
+            return
         db.atualizar(engine(), "turnos", turno_id, {
             "data": data, "app": app, "hora_inicio": inicio, "hora_fim": fim, "odometro_inicio": odo_i,
-            "odometro_fim": odo_f, "ganhos_corridas": ganhos, "promocoes": promo, "qtd_corridas": qtd})
+            "odometro_fim": odo_f, "ganhos_corridas": ganhos, "promocoes": promo, "qtd_corridas": qtd,
+            "ganhos_99": g99 if misto else None, "promocoes_99": p99 if misto else None,
+            "corridas_99": n99 if misto else None})
         _salvo(f"Turno #T{turno_id} corrigido.")
     _rodape_edicao()
 
@@ -123,7 +136,7 @@ def _editar_abastecimento(lancamento_id: int) -> None:
         return
     a = a.iloc[0]
     st.subheader(f"✏️ Corrigir abastecimento #L{lancamento_id}")
-    with st.form(f"editar_abast_{lancamento_id}"):
+    with st.form(f"editar_abast_{lancamento_id}", enter_to_submit=False):
         c1, c2 = st.columns(2)
         data = c1.date_input("Data", a["data"], format="DD/MM/YYYY")
         hora = c2.time_input("Hora", a["hora"], step=60)
@@ -152,7 +165,7 @@ def _editar_lancamento(lancamento_id: int) -> None:
     contas = db.consultar(engine(), "select id, nome from raw.contas order by id")
     st.subheader(f"✏️ Corrigir lançamento #L{lancamento_id}")
     st.caption(f"Categoria: **{lanc['categoria']}**. Se a categoria estiver errada, exclua e lance de novo.")
-    with st.form(f"editar_lanc_{lancamento_id}"):
+    with st.form(f"editar_lanc_{lancamento_id}", enter_to_submit=False):
         c1, c2 = st.columns(2)
         data = c1.date_input("Data", lanc["data"], format="DD/MM/YYYY")
         valor = c2.number_input("Valor (R$)", value=float(lanc["valor"]), min_value=0.01, step=0.01, format="%.2f")

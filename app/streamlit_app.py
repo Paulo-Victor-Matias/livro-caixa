@@ -30,6 +30,8 @@ SECOES = {
     "mais": ("☰ Mais", secoes.mais),
 }
 
+st.session_state.pop("_navegar", None)  # rodada completa: a troca de aba já vai aparecer
+
 if checar_senha():
     aba = abas("aba", {chave: rotulo for chave, (rotulo, _) in SECOES.items()})
     tela_com_protecao(SECOES[aba][1], aviso_sem_marts, falta_view)

@@ -19,7 +19,7 @@ def pagina():
                "e quanto esse dinheiro renderia aplicado (custo de oportunidade).")
     atual = consultar("select * from raw.veiculos where ativo order by id limit 1")
     v = atual.iloc[0] if not atual.empty else None
-    with st.form("veiculo"):
+    with st.form("veiculo", enter_to_submit=False):
         c1, c2 = st.columns(2)
         apelido = c1.text_input("Apelido", v.apelido if v is not None else "Meu carro")
         modelo = c2.text_input("Modelo", v.modelo if v is not None else "")
@@ -49,7 +49,7 @@ def pagina():
 
     st.subheader("Parâmetros")
     p = db.parametros(e)
-    with st.form("params"):
+    with st.form("params", enter_to_submit=False):
         novos = {
             "incluir_custos_economicos": float(st.toggle(
                 "Visão econômica: depreciação e custo de oportunidade no lugar da parcela",

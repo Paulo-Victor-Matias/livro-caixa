@@ -21,7 +21,8 @@ Quanto sobra de verdade rodando de Uber e 99, quando entram na conta o seguro, o
 
 - **Cinco abas fixas no topo**, um toque só: 🏠 Hoje · 🕒 Turno · ⛽ Gastos · 📊 Painel · ☰ Mais. A aba atual fica no endereço (`?aba=painel`), então recarregar a página mantém onde você estava.
 - **Hoje** é o painel de bordo: turno aberto (desde quando, odômetro), ganho de hoje, da semana e do mês, a faixa de **R$/km para recusar, aceitar ou comemorar** a corrida e o lançamento por conversa.
-- **Turno** abre já na ação que faz sentido (encerrar, se há turno aberto) e sugere o último odômetro anotado.
+- **Turno** abre já na ação que faz sentido (encerrar, se há turno aberto) e sugere o último odômetro e o último app usados.
+- **Formulários que só enviam no botão**: preencher um campo não recarrega a tela, e o Enter do teclado do celular não salva pela metade. Mudar a categoria redesenha só o formulário, não o app inteiro (`st.form` + `st.fragment`).
 - **Gastos**: abastecimento, despesas do carro e ganhos extras (gorjeta, bônus). As categorias mais usadas aparecem primeiro, e dá para **criar categorias com o nome que quiser** (ex.: "Uber Shop"), que o Lançar rápido passa a reconhecer.
 - **Painel**: desempenho, custos, metas e resultado do mês. **Mais**: corrigir ou excluir registros, importar relatórios e ajustes do carro.
 
@@ -57,6 +58,7 @@ A tela inicial é uma conversa. Você escreve como falaria e o assistente entend
 | `pneus 1600` | pergunta a vida útil em km e se é provisão |
 | `paguei 45 de estacionamento ontem` | categoria e data reconhecidas; pergunta a conta |
 | `iniciar turno uber 52310` / `encerrar turno 52420 ganhei 180 promo 20 e 14 corridas` | abre e fecha o turno com odômetro, ganhos e corridas |
+| `encerrar turno 52420 uber 150 99 80 promo 20 18 corridas` | turno Uber + 99: soma o total (R$ 230) e guarda a parte de cada app |
 
 O interpretador (`src/livro_caixa/assistente.py`) usa regras de palavras-chave, sem IA paga: é gratuito, previsível e testado. Antes de salvar, ele mostra um resumo para confirmar.
 
@@ -71,6 +73,18 @@ Cada dia trabalhado vira uma taxa de **lucro operacional por hora** (ganho − c
 | Projeção | Meta |
 |---|---|
 | ![Projeção](docs/projecao.png) | ![Meta](docs/meta.png) |
+
+## Uber x 99: qual app paga melhor
+
+Quem roda com os dois apps abertos lança o turno como **Uber + 99** e digita só o total. A 99 não tem relatório para baixar (só a Carteira na tela e o pedido de dados pela LGPD), então a divisão sai por diferença:
+
+1. **Parte da 99 informada** ao encerrar (campo opcional, ou `uber 150 99 80` no Lançar rápido) → Uber = total − 99.
+2. **Relatório da Uber importado** → as corridas e promoções da Uber caem no turno pelo horário (com 5 min de folga, e a corrida depois da meia-noite fica no turno da noite) → 99 = total − Uber.
+3. Nenhum dos dois → o turno fica de fora da comparação, com aviso e atalho para importar ou corrigir.
+
+A aba **Painel → 📱 Apps** compara R$ por corrida, bônus (em R$ e em % do ganho), R$ por hora, R$ por km do card e a parte que o app fica, com troféu para quem ganha em cada medida e a evolução semana a semana. Horas não se dividem no turno misto (os dois apps ficam abertos juntos), então o R$ por hora usa só os turnos de um app só. Modelos: `int_turnos_janela`, `int_importados_turno`, `int_turno_apps` e `fct_turno_apps`; a conferência (lançado x relatório) passou a usar a mesma ligação por horário.
+
+![Uber x 99](docs/apps.png)
 
 ## Plano de manutenção
 
@@ -159,6 +173,7 @@ erDiagram
         numeric odometro_fim
         numeric ganhos_corridas
         numeric promocoes
+        numeric ganhos_99
     }
     CORRIDAS {
         date data

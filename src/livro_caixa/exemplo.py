@@ -62,7 +62,7 @@ def carregar(engine: Engine, seed: int = 42, dias: int = 75, hoje: date | None =
             horas, demanda = JANELAS[janela]
             h0 = int(rng.choice(horas))
             hora_ini = time(h0, int(rng.choice([0, 15, 30, 45])))
-            app = str(rng.choice(["Uber", "99"], p=[0.75, 0.25]))
+            app = str(rng.choice(["Uber", "99", "Uber + 99"], p=[0.6, 0.2, 0.2]))
             demanda *= 1.1 if dia.weekday() >= 4 else 1.0
             minuto = h0 * 60 + hora_ini.minute
             fim = minuto + float(rng.uniform(3.5, 5.5)) * 60
@@ -70,7 +70,8 @@ def carregar(engine: Engine, seed: int = 42, dias: int = 75, hoje: date | None =
             n = 0
             while True:
                 minuto += float(rng.uniform(4, 12))
-                cat = str(rng.choice(["Uber X", "Prioridade"], p=[0.72, 0.28])) if app == "Uber" else "99Pop"
+                app_corrida = app if app != "Uber + 99" else str(rng.choice(["Uber", "99"], p=[0.6, 0.4]))
+                cat = str(rng.choice(["Uber X", "Prioridade"], p=[0.72, 0.28])) if app_corrida == "Uber" else "99Pop"
                 km = float(np.clip(rng.lognormal(1.55, 0.4), 1.8, 16))
                 minutos = km * float(rng.uniform(1.3, 2.4))
                 if minuto + minutos > fim:
@@ -79,10 +80,10 @@ def carregar(engine: Engine, seed: int = 42, dias: int = 75, hoje: date | None =
                 ganho = round(max(6.42, base * demanda * (1.18 if cat == "Prioridade" else 1) * float(rng.uniform(0.85, 1.15))), 2)
                 hh, mm = divmod(int(minuto), 60)
                 corridas.append({
-                    "data": dia, "hora": time(hh % 24, mm), "app": app, "categoria": cat, "ganho": ganho,
+                    "data": dia + timedelta(days=hh // 24), "hora": time(hh % 24, mm), "app": app_corrida, "categoria": cat, "ganho": ganho,
                     "km": round(km, 2), "minutos": round(minutos, 1),
                     "valor_passageiro": round(ganho / float(rng.uniform(0.72, 0.85)), 2), "origem": "exemplo",
-                    "chave_unica": f"{app}|{dia}|{hh % 24:02d}:{mm:02d}|{ganho:.2f}"})
+                    "chave_unica": f"{app_corrida}|{dia + timedelta(days=hh // 24)}|{hh % 24:02d}:{mm:02d}|{ganho:.2f}"})
                 minuto += minutos
                 km_pass += km
                 ganhos += ganho
@@ -95,9 +96,11 @@ def carregar(engine: Engine, seed: int = 42, dias: int = 75, hoje: date | None =
                 "hora_fim": time((fim_int // 60) % 24, fim_int % 60), "odometro_inicio": round(odometro),
                 "odometro_fim": round(odometro) + km_turno, "ganhos_corridas": round(ganhos, 2), "promocoes": promo,
                 "qtd_corridas": n, "observacoes": "dado fictício"})
-            if promo:
-                promos.append({"data": dia, "hora": hora_ini, "app": app, "valor": promo,
-                               "descricao": "Promoção fictícia", "chave_unica": f"{app}|promo|{dia}|{promo:.2f}"})
+            if promo:  # no turno misto, a promoção fictícia é da Uber
+                app_promo = "Uber" if app == "Uber + 99" else app
+                promos.append({"data": dia, "hora": hora_ini, "app": app_promo, "valor": promo,
+                               "descricao": "Promoção fictícia",
+                               "chave_unica": f"{app_promo}|promo|{dia}|{promo:.2f}"})
             odometro = round(odometro) + km_turno
             km_desde += km_turno
             n_turnos += 1

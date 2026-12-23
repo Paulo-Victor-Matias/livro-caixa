@@ -1,5 +1,7 @@
+from datetime import time
 from pathlib import Path
 
+import pandas as pd
 import pytest
 import streamlit as st
 from streamlit.testing.v1 import AppTest
@@ -17,7 +19,7 @@ def limpar_cache():
 
 
 SUBABAS = {"gastos": ("sub_gastos", ["abastecer", "despesa", "ganho"]),
-           "painel": ("sub_painel", ["desempenho", "custos", "metas", "mes"]),
+           "painel": ("sub_painel", ["desempenho", "apps", "custos", "metas", "mes"]),
            "mais": ("sub_mais", ["corrigir", "importar", "ajustes"])}
 
 
@@ -391,3 +393,81 @@ def test_erro_inesperado_vira_mensagem_e_nao_tela_vermelha(banco_vazio, monkeypa
     monkeypatch.setattr(relogio, "agora", original)  # problema resolvido
     at.button(key="tentar_de_novo").click().run()
     assert not at.exception and not at.error and any("Nenhum turno aberto" in m.value for m in at.markdown)
+
+
+def _campo(at, rotulo: str):
+    return next(w for w in at.number_input if w.label == rotulo)
+
+
+def test_encerrar_turno_uber_e_99_guarda_a_parte_da_99(banco_vazio, monkeypatch):
+    from livro_caixa import db, relogio
+
+    engine, at = _app_com_veiculo(banco_vazio, monkeypatch)
+    tid = db.inserir(engine, "turnos", {"veiculo_id": 1, "data": relogio.hoje(), "app": "Uber + 99",
+                                        "hora_inicio": time(6, 0), "odometro_inicio": 52300})
+    abrir(at, "turno")
+    assert at.segmented_control(key="modo_turno").value == "Encerrar turno"
+    _campo(at, "Odômetro de fim").set_value(52420)
+    _campo(at, "Ganhos das corridas (R$)").set_value(230)
+    _campo(at, "Corridas").set_value(18)
+    _campo(at, "Ganhos 99").set_value(80)
+    _campo(at, "Corridas 99").set_value(7)
+    at.button[[b.label for b in at.button].index("🏁 Encerrar")].click().run()
+    assert not at.exception and not at.error
+    t = db.consultar(engine, "select * from raw.turnos where id = :i", i=tid).iloc[0]
+    assert (float(t.ganhos_corridas), float(t.ganhos_99), int(t.corridas_99)) == (230, 80, 7)
+    assert t.promocoes_99 is None or pd.isna(t.promocoes_99)
+
+
+def test_encerrar_recusa_parte_da_99_maior_que_o_total(banco_vazio, monkeypatch):
+    from livro_caixa import db, relogio
+
+    engine, at = _app_com_veiculo(banco_vazio, monkeypatch)
+    tid = db.inserir(engine, "turnos", {"veiculo_id": 1, "data": relogio.hoje(), "app": "Uber + 99",
+                                        "hora_inicio": time(6, 0)})
+    abrir(at, "turno")
+    _campo(at, "Ganhos das corridas (R$)").set_value(100)
+    _campo(at, "Ganhos 99").set_value(150)
+    at.button[[b.label for b in at.button].index("🏁 Encerrar")].click().run()
+    assert any("não podem passar" in e.value for e in at.error)
+    assert db.consultar(engine, "select hora_fim from raw.turnos where id = :i", i=tid)["hora_fim"].isna().all()
+
+
+def test_chat_encerra_turno_misto_com_a_parte_de_cada_app(banco_vazio, monkeypatch):
+    from livro_caixa import db, relogio
+
+    engine, at = _app_com_veiculo(banco_vazio, monkeypatch)
+    db.inserir(engine, "turnos", {"veiculo_id": 1, "data": relogio.hoje(), "app": "Uber",
+                                  "hora_inicio": time(6, 0), "odometro_inicio": 52300})
+    at.chat_input[0].set_value("encerrar turno 52420 uber 150 99 80 promo 20 18 corridas").run()
+    at.button(key="salvar").click().run()
+    t = db.tabela(engine, "turnos").iloc[0]
+    assert (t.app, float(t.ganhos_corridas), float(t.ganhos_99), int(t.qtd_corridas)) == ("Uber + 99", 230, 80, 18)
+
+
+def test_aba_apps_compara_uber_e_99(banco_exemplo, monkeypatch):
+    _, url = banco_exemplo
+    monkeypatch.setenv("DATABASE_URL", url.render_as_string(hide_password=False))
+    monkeypatch.delenv("APP_PASSWORD", raising=False)
+    at = AppTest.from_file(APP, default_timeout=90).run()
+    abrir(at, "painel", "apps")
+    at.segmented_control(key="periodo_apps").set_value("Tudo").run()
+    assert not at.exception
+    tabela = at.dataframe[0].value
+    assert list(tabela.columns) == ["", "Uber", "99"]
+    assert "R$ por corrida" in tabela[""].tolist()
+    assert tabela.astype(str).apply(lambda c: c.str.contains("🏆")).any().any()
+
+
+def test_despesa_nao_recarrega_campos_e_salva_no_botao(banco_vazio, monkeypatch):
+    from livro_caixa import db
+
+    engine, at = _app_com_veiculo(banco_vazio, monkeypatch)
+    abrir(at, "gastos", "despesa")
+    at.selectbox(key="cat_despesa").set_value("Lavagem e limpeza").run()
+    at.number_input(key="valor_despesa").set_value(60)  # sem .run(): é só um campo do formulário
+    assert db.consultar(engine, "select count(*) as n from raw.lancamentos")["n"].iloc[0] == 0
+    at.button(key="salvar_despesa").click().run()
+    assert not at.error
+    r = db.consultar(engine, "select valor, rateio from raw.lancamentos").iloc[0]
+    assert (float(r.valor), r.rateio) == (60.0, "periodo")

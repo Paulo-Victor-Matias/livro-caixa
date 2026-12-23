@@ -97,6 +97,8 @@ class Rascunho:
     promocoes: float | None = None
     qtd_corridas: int | None = None
     qtd_pulada: bool = False
+    # turno "Uber + 99": o que a frase trouxe de cada app ('uber 150 99 80', 'promo 99 10', 'uber 9 corridas')
+    por_app: dict[str, dict[str, float]] = field(default_factory=dict)
     alvo: str | None = None            # referência a excluir: L12, T5, C33, P2
     alvo_rotulo: str | None = None
     alvo_tipo: str = "Lançamentos e turnos"  # filtro da busca de candidatos (ver exclusao.TIPOS)
@@ -152,11 +154,13 @@ def interpretar(texto: str, hoje: date | None = None) -> Rascunho:
 
     if RE_ENCERRAR.search(t):
         r.intencao = "encerrar_turno"
-        r.ganhos = _apos(sem_datas, r"ganhei|ganho|ganhos|fiz")
-        r.promocoes = _apos(sem_datas, r"promo\w*|bonus|incentivo")
-        m = re.search(rf"{RE_NUMERO}\s*corridas?", sem_datas)
+        r.por_app, resto = _valores_por_app(sem_datas)
+        r.ganhos = _apos(resto, r"ganhei|ganho|ganhos|fiz|total")
+        r.promocoes = _apos(resto, r"promo\w*|bonus|incentivo")
+        m = re.search(rf"{RE_NUMERO}\s*corridas?", resto)
         r.qtd_corridas = int(numero_br(m.group(1))) if m else None
-        r.odometro = _apos(sem_datas, r"odometro|odo|km") or _numero_grande(sem_datas)
+        r.odometro = _apos(resto, r"odometro|odo|km") or _numero_grande(resto)
+        _completar_por_app(r)
         return r
     if RE_INICIAR.search(t):
         r.intencao = "iniciar_turno"
@@ -193,6 +197,63 @@ def interpretar(texto: str, hoje: date | None = None) -> Rascunho:
             r.intencao = "despesa"
     r.valor = _valor(sem_datas)
     return r
+
+
+def _num(nome: str) -> str:
+    return f"(?P<{nome}>{RE_NUMERO[1:]}"  # RE_NUMERO com nome no grupo
+
+
+_APP = r"\b(?P<app>uber|99)\b"
+_SEM_UNIDADE = r"(?!\s*(?:corridas?|km\b|l\b|litros?|reais\s+de\s+promo))"
+_PADROES_POR_APP = [  # (campo, regex). A ordem importa: promoção e corridas saem antes do ganho.
+    ("promocoes", rf"(?:promo\w*|bonus|incentivos?)\s*(?:da\s+|na\s+|do\s+)?{_APP}\s*(?:r\$\s*)?{_num('v')}"),
+    ("corridas", rf"{_APP}\s*(?:fez\s+|com\s+)?{_num('v')}\s*corridas?"),
+    ("corridas", rf"{_num('v')}\s*corridas?\s*(?:na|da|no)\s+{_APP}"),
+    ("ganhos", rf"{_APP}\s*(?:r\$\s*)?{_num('v')}{_SEM_UNIDADE}"
+               rf"(?:\s*(?:em|com)\s*{_num('n')}\s*corridas?)?"),
+]
+
+
+def _valores_por_app(t: str) -> tuple[dict[str, dict[str, float]], str]:
+    """Acha 'uber 150', '99 80 em 6 corridas', 'promo 99 10'. Devolve os valores e a frase sem esses trechos."""
+    por_app: dict[str, dict[str, float]] = {}
+    resto = t
+    for campo, padrao in _PADROES_POR_APP:
+        for m in re.finditer(padrao, resto):
+            valores = por_app.setdefault("Uber" if m["app"] == "uber" else "99", {})
+            valores.setdefault(campo, numero_br(m["v"]))
+            if "n" in m.groupdict() and m["n"]:
+                valores.setdefault("corridas", numero_br(m["n"]))
+        resto = re.sub(padrao, " ", resto)
+    return por_app, resto
+
+
+def _completar_por_app(r: Rascunho) -> None:
+    """Com os dois apps na frase, o total é a soma do que faltou dizer. Com um só, o total vem de 'ganhei'."""
+    if not r.por_app:
+        return
+    if len(r.por_app) == 2:
+        r.app = "Uber + 99"
+    for campo, alvo in (("ganhos", "ganhos"), ("promocoes", "promocoes"), ("corridas", "qtd_corridas")):
+        partes = [v[campo] for v in r.por_app.values() if campo in v]
+        # promoção dita só de um app: o outro não teve
+        if getattr(r, alvo) is None and (len(partes) == 2 or campo == "promocoes" and partes):
+            soma = sum(partes)
+            setattr(r, alvo, int(soma) if alvo == "qtd_corridas" else round(soma, 2))
+
+
+def parte_99(r: Rascunho) -> dict[str, float | int | None]:
+    """Quanto do total do turno foi da 99, pelo que a frase disse (99 direto ou total − Uber)."""
+    saida: dict[str, float | int | None] = {"ganhos_99": None, "promocoes_99": None, "corridas_99": None}
+    totais = {"ganhos": r.ganhos, "promocoes": r.promocoes, "corridas": r.qtd_corridas}
+    for campo, total in totais.items():
+        v99 = r.por_app.get("99", {}).get(campo)
+        vuber = r.por_app.get("Uber", {}).get(campo)
+        if v99 is None and vuber is not None and total is not None:
+            v99 = max(total - vuber, 0)
+        if v99 is not None:
+            saida[f"{campo}_99"] = int(v99) if campo == "corridas" else round(float(v99), 2)
+    return saida
 
 
 def _interpretar_exclusao(r: Rascunho, texto: str, t: str) -> Rascunho:
@@ -294,6 +355,8 @@ def proxima_pergunta(r: Rascunho, *, categorias: dict[str, tuple[str, str]], con
         if r.odometro is None and not r.odometro_pulado:
             return Pergunta("odometro", "Quanto marca o odômetro agora? (digite o número)", [("Pular", None)])
         if r.ganhos is None:
+            if r.por_app:
+                return Pergunta("ganhos", "Quanto deu o total das corridas, Uber + 99? (R$)")
             return Pergunta("ganhos", "Quanto você ganhou nas corridas? (R$)")
         if r.promocoes is None:
             return Pergunta("promocoes", "Teve promoção ou bônus? (R$)", [("Não teve", 0.0)])
@@ -408,6 +471,9 @@ def resumo(r: Rascunho, hoje: date | None = None) -> str:
         return f"Iniciar turno na **{r.app}** agora ({relogio.agora():%H:%M}){odo}."
     if r.intencao == "encerrar_turno":
         partes = [f"ganhos **{brl(r.ganhos)}**", f"promoções {brl(r.promocoes)}"]
+        p99 = parte_99(r)
+        if p99["ganhos_99"] is not None and r.ganhos:
+            partes[0] += f" (Uber {brl(r.ganhos - p99['ganhos_99'])}, 99 {brl(p99['ganhos_99'])})"
         if r.qtd_corridas is not None:
             partes.append(f"{r.qtd_corridas} corridas")
         if r.odometro:
@@ -449,9 +515,15 @@ def gravar(engine, r: Rascunho, *, veiculo: str | None, hoje: date | None = None
                                             "hora_inicio": agora, "odometro_inicio": r.odometro})
         return f"Turno iniciado (#T{id_}). Bom trabalho! 🚗"
     if r.intencao == "encerrar_turno":
-        db.atualizar(engine, "turnos", int(r.turno_id), {
-            "hora_fim": agora, "odometro_fim": r.odometro, "ganhos_corridas": r.ganhos,
-            "promocoes": r.promocoes or 0, "qtd_corridas": r.qtd_corridas})
+        valores = {"hora_fim": agora, "odometro_fim": r.odometro, "ganhos_corridas": r.ganhos,
+                   "promocoes": r.promocoes or 0, "qtd_corridas": r.qtd_corridas}
+        p99 = parte_99(r)
+        app_turno = db.consultar(engine, "select app from raw.turnos where id = :i", i=int(r.turno_id))["app"].iloc[0]
+        misto = app_turno == "Uber + 99" or (
+            p99["ganhos_99"] is not None and r.ganhos and 0 < p99["ganhos_99"] < r.ganhos)
+        if misto and any(v is not None for v in p99.values()):
+            valores.update(p99, app="Uber + 99")
+        db.atualizar(engine, "turnos", int(r.turno_id), valores)
         return f"Turno encerrado (#T{r.turno_id}). ✅"
     if r.intencao == "abastecimento":
         abast = db.lancar_abastecimento(engine, veiculo=veiculo, data=d, hora=agora, km_rodados=r.km_rodados,

@@ -10,6 +10,22 @@ models:
         description: Custos fixos do dia × percentual atribuído aos apps ÷ turnos no dia.
       - name: lucro
         description: Ganho total − combustível − desgaste − fixos. Nulo quando faltam os odômetros.
+  - name: fct_turno_apps
+    description: >
+      Ganhos de cada turno por app (Uber, 99). Turno "Uber + 99" é dividido pela parte da 99 informada
+      ou pelo relatório da Uber (99 = total − Uber); sem nenhum dos dois, fica como "Uber + 99".
+      Horas e km só nos turnos de um app só.
+    columns:
+      - name: app
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['Uber', '99', 'Uber + 99']
+      - name: fonte
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['turno_unico', 'informado', 'relatorio_uber', 'sem_separacao']
   - name: fct_corridas
     description: Uma corrida por linha em cascata, do valor pago pelo passageiro ao lucro estimado.
     columns:

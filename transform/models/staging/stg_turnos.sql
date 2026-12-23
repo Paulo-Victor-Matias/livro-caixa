@@ -11,6 +11,9 @@ with base as (
         coalesce(ganhos_corridas, 0) as ganhos_corridas,
         coalesce(promocoes, 0)       as promocoes,
         qtd_corridas,
+        ganhos_99,
+        promocoes_99,
+        corridas_99,
         observacoes,
         -- turno que passa da meia-noite soma 24 h
         case

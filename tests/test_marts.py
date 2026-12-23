@@ -1,7 +1,8 @@
 """Regras de negócio verificadas nas views do dbt, com os dados fictícios."""
 import pytest
+from conftest import rodar_dbt
 
-from livro_caixa import db
+from livro_caixa import db, exemplo
 
 
 def test_recomendacao_e_coerente(banco_exemplo):
@@ -95,3 +96,44 @@ def test_uso_do_carro_separa_apps_e_pessoal(banco_exemplo):
     assert not uso.empty
     assert ((uso["km_apps"] + uso["km_pessoal"]).astype(float) >= uso["km_total"].astype(float) - 0.01).all()
     assert ((uso["parte_apps"].astype(float) > 0) & (uso["parte_apps"].astype(float) < 1)).all()
+
+
+def test_turno_misto_separa_uber_e_99_pelo_relatorio(banco_exemplo):
+    engine, _ = banco_exemplo
+    apps = db.consultar(engine, "select * from gold.fct_turno_apps")
+    mistos = apps[apps["misto"]]
+    assert set(mistos["app"]) == {"Uber", "99"}  # o exemplo tem corridas da Uber importadas em todos os dias
+    assert (mistos["fonte"] == "relatorio_uber").all()
+    assert mistos["horas"].isna().all()
+    # a parte da Uber é a soma das corridas da Uber no horário do turno; a da 99, o resto
+    uber = mistos[mistos["app"] == "Uber"].iloc[0]
+    t = db.consultar(engine, "select * from raw.turnos where id = :i", i=int(uber.turno_id)).iloc[0]
+    soma = db.consultar(engine, """select coalesce(sum(ganho), 0) as g, count(*) as n from raw.corridas
+                                   where app = 'Uber' and (data + hora) between
+                                     (cast(:d as date) + cast(:hi as time)) - interval '5 minutes'
+                                     and (cast(:d as date) + cast(:hf as time)
+                                          + case when cast(:hf as time) <= cast(:hi as time)
+                                                 then interval '1 day' else interval '0' end)
+                                     + interval '5 minutes'""",
+                        d=t.data, hi=str(t.hora_inicio), hf=str(t.hora_fim)).iloc[0]
+    noventa = mistos[(mistos["app"] == "99") & (mistos["turno_id"] == uber.turno_id)].iloc[0]
+    assert float(noventa.ganhos) == pytest.approx(float(t.ganhos_corridas) - float(soma.g), abs=0.01)
+    assert float(uber.ganhos) == float(soma.g)
+    assert int(uber.corridas) == int(soma.n)
+    unicos = apps[~apps["misto"]]
+    assert (unicos["fonte"] == "turno_unico").all() and unicos["horas"].notna().all()
+
+
+def test_turno_misto_usa_a_parte_da_99_informada(banco_vazio):
+    engine, url = banco_vazio
+    exemplo.carregar(engine, dias=10)
+    t = db.consultar(engine, "select id, ganhos_corridas, qtd_corridas from raw.turnos where qtd_corridas >= 4 "
+                              "and ganhos_corridas > 40 order by id limit 1").iloc[0]
+    db.atualizar(engine, "turnos", int(t.id), {"app": "Uber + 99", "ganhos_99": 40.0, "corridas_99": 3,
+                                                "promocoes_99": 0})
+    assert rodar_dbt(url).returncode == 0
+    linhas = db.consultar(engine, "select * from gold.fct_turno_apps where turno_id = :i", i=int(t.id)).set_index("app")
+    assert (linhas["fonte"] == "informado").all()
+    assert float(linhas.loc["99", "ganhos"]) == 40.0 and int(linhas.loc["99", "corridas"]) == 3
+    assert float(linhas.loc["Uber", "ganhos"]) == round(float(t.ganhos_corridas) - 40.0, 2)
+    assert int(linhas.loc["Uber", "corridas"]) == int(t.qtd_corridas) - 3

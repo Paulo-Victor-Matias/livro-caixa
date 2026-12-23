@@ -1,6 +1,7 @@
 """Conexão, acesso, navegação e formatação compartilhados pelas telas."""
 from __future__ import annotations
 
+import functools
 import hmac
 import os
 from datetime import date, datetime
@@ -92,6 +93,24 @@ def ir(aba: str, **subabas: str) -> None:
     st.session_state["aba"] = aba
     for chave, valor in subabas.items():
         st.session_state[chave] = valor
+    st.session_state["_navegar"] = True  # dentro de um fragmento, pede para redesenhar o app inteiro
+
+
+def fragmento(func):
+    """Tela que se atualiza sozinha: mexer num campo redesenha só ela, não o app inteiro.
+
+    Mantém a mesma proteção de erro das telas e, se um botão pedir para trocar de aba (ir), redesenha tudo.
+    """
+    from atualizacao import tela_com_protecao
+
+    @st.fragment
+    @functools.wraps(func)
+    def envolvida(*args, **kwargs):
+        tela_com_protecao(lambda: func(*args, **kwargs), aviso_sem_marts, falta_view)
+        if st.session_state.pop("_navegar", False):
+            st.rerun(scope="app")
+
+    return envolvida
 
 
 def estilo() -> None:
@@ -127,7 +146,7 @@ def consultar(sql: str, **params) -> pd.DataFrame:
 
 VIEWS_GOLD = ("fct_turnos", "fct_corridas", "fct_competencia_diaria", "fct_caixa", "mart_resultado_mensal",
               "mart_desempenho_turnos", "mart_desempenho_corridas", "mart_composicao_custo_km",
-              "mart_recomendacao", "mart_conferencia", "mart_dias_trabalhados")
+              "mart_recomendacao", "mart_conferencia", "mart_dias_trabalhados", "fct_turno_apps")
 
 
 # Colunas que só existem na versão atual das views: se faltarem, o banco está com as views de uma
