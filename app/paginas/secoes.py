@@ -4,7 +4,18 @@ from __future__ import annotations
 import streamlit as st
 from comum import abas, sair
 
-from paginas import apps, buscar, cadastros, custos, importar, lancamentos, manutencao, painel, projecao, resultado
+from paginas import (
+    apps,
+    buscar,
+    cadastros,
+    custos,
+    importar,
+    lancamentos,
+    manutencao,
+    painel,
+    projecao,
+    relatorio,
+)
 
 
 def gastos():
@@ -22,9 +33,9 @@ def gastos():
 
 def analises():
     sub = abas("sub_painel", {"desempenho": "🎯 Geral", "apps": "📱 Apps", "custos": "🧾 Custos",
-                              "metas": "🔮 Metas", "mes": "📒 Mês"})
+                              "metas": "🔮 Metas", "mes": "📒 Resumo"})
     {"desempenho": painel.pagina, "apps": apps.pagina, "custos": custos.pagina, "metas": projecao.pagina,
-     "mes": resultado.pagina}[sub]()
+     "mes": relatorio.pagina}[sub]()
 
 
 def mais():

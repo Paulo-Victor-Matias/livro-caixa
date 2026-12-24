@@ -12,8 +12,9 @@ ORDEM_GRUPOS = ["Receitas", "Combustível", "Manutenção e pneus", "Seguro e do
                 "Outros do carro", "Custos econômicos"]
 
 
-def pagina():
-    st.title("📒 Resultado do mês")
+def pagina(titulo: bool = True):
+    if titulo:
+        st.title("📒 Resultado do mês")
     if not marts_prontas():
         aviso_sem_marts()
         return

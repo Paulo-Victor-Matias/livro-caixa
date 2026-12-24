@@ -10,6 +10,14 @@ models:
         description: Custos fixos do dia × percentual atribuído aos apps ÷ turnos no dia.
       - name: lucro
         description: Ganho total − combustível − desgaste − fixos. Nulo quando faltam os odômetros.
+  - name: mart_relatorio_diario
+    description: >
+      Um dia por linha para o relatório da semana e do mês: ganhos por app, promoções, extras, km dos
+      turnos e os custos desses km (combustível, desgaste e fixos), com o lucro depois do combustível e
+      depois de todos os custos. Despesas pagas no dia só como informação (caixa_saiu).
+    columns:
+      - name: data
+        data_tests: [unique, not_null]
   - name: fct_turno_apps
     description: >
       Ganhos de cada turno por app (Uber, 99). Turno "Uber + 99" é dividido pela parte da 99 informada

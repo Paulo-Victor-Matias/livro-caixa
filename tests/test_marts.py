@@ -137,3 +137,19 @@ def test_turno_misto_usa_a_parte_da_99_informada(banco_vazio):
     assert float(linhas.loc["99", "ganhos"]) == 40.0 and int(linhas.loc["99", "corridas"]) == 3
     assert float(linhas.loc["Uber", "ganhos"]) == round(float(t.ganhos_corridas) - 40.0, 2)
     assert int(linhas.loc["Uber", "corridas"]) == int(t.qtd_corridas) - 3
+
+
+def test_relatorio_diario_fecha_com_turnos_e_ganhos_extras(banco_exemplo):
+    engine, _ = banco_exemplo
+    r = db.consultar(engine, "select sum(ganho_total) g, sum(lucro) l, sum(custo_combustivel) c, "
+                             "sum(ganhos_uber + ganhos_99 + ganhos_sem_separacao) apps, sum(ganhos_corridas) corridas, "
+                             "count(*) n, count(distinct data) d from gold.mart_relatorio_diario").iloc[0]
+    t = db.consultar(engine, "select sum(ganho_total) g, sum(lucro) l, sum(custo_combustivel) c "
+                             "from gold.fct_turnos where encerrado").iloc[0]
+    extras = db.consultar(engine, "select coalesce(sum(valor), 0) v from silver.stg_lancamentos "
+                                  "where tipo = 'receita' and status = 'realizado'")["v"].iloc[0]
+    assert r.n == r.d  # um dia por linha
+    assert float(r.g) == pytest.approx(float(t.g) + float(extras), abs=0.01)
+    assert float(r.l) == pytest.approx(float(t.l) + float(extras), abs=0.01)
+    assert float(r.c) == pytest.approx(float(t.c), abs=0.01)
+    assert float(r["apps"]) == pytest.approx(float(r["corridas"]), abs=0.01)  # a divisão por app fecha com o total

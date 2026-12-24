@@ -471,3 +471,21 @@ def test_despesa_nao_recarrega_campos_e_salva_no_botao(banco_vazio, monkeypatch)
     assert not at.error
     r = db.consultar(engine, "select valor, rateio from raw.lancamentos").iloc[0]
     assert (float(r.valor), r.rateio) == (60.0, "periodo")
+
+
+def test_resumo_da_semana_e_do_mes(banco_exemplo, monkeypatch):
+    _, url = banco_exemplo
+    monkeypatch.setenv("DATABASE_URL", url.render_as_string(hide_password=False))
+    monkeypatch.delenv("APP_PASSWORD", raising=False)
+    at = AppTest.from_file(APP, default_timeout=90).run()
+    abrir(at, "painel", "mes")
+    assert not at.exception
+    assert any("Sobrou de verdade" in m.value for m in at.markdown)
+    at.button(key="rel_semana_ant").click().run()  # semana passada, completa
+    assert not at.exception
+    assert any("Combustível" in m.value for m in at.markdown)
+    assert {"Corridas", "Horas de turno", "Sobrou por hora"} <= {m.label for m in at.metric}
+    at.segmented_control(key="modo_relatorio").set_value("Mês").run()
+    assert not at.exception and any("Sobrou de verdade" in m.value for m in at.markdown)
+    at.segmented_control(key="modo_relatorio").set_value("Caixa x competência").run()
+    assert not at.exception and at.radio  # o resultado contábil antigo continua aqui

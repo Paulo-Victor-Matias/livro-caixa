@@ -24,7 +24,7 @@ Quanto sobra de verdade rodando de Uber e 99, quando entram na conta o seguro, o
 - **Turno** abre já na ação que faz sentido (encerrar, se há turno aberto) e sugere o último odômetro e o último app usados.
 - **Formulários que só enviam no botão**: preencher um campo não recarrega a tela, e o Enter do teclado do celular não salva pela metade. Mudar a categoria redesenha só o formulário, não o app inteiro (`st.form` + `st.fragment`).
 - **Gastos**: abastecimento, despesas do carro e ganhos extras (gorjeta, bônus). As categorias mais usadas aparecem primeiro, e dá para **criar categorias com o nome que quiser** (ex.: "Uber Shop"), que o Lançar rápido passa a reconhecer.
-- **Painel**: desempenho, custos, metas e resultado do mês. **Mais**: corrigir ou excluir registros, importar relatórios e ajustes do carro.
+- **Painel**: desempenho, Uber x 99, custos, metas e o **resumo da semana e do mês**. **Mais**: corrigir ou excluir registros, importar relatórios e ajustes do carro.
 
 O banco ainda tem centro de custo (migration `003_foco_motorista.sql` deixou só o *Carro*), o que mantém aberta a porta para um módulo de finanças da família no futuro sem misturar com o app de trabalho.
 
@@ -73,6 +73,12 @@ Cada dia trabalhado vira uma taxa de **lucro operacional por hora** (ganho − c
 | Projeção | Meta |
 |---|---|
 | ![Projeção](docs/projecao.png) | ![Meta](docs/meta.png) |
+
+## Resumo da semana: o que sobrou de verdade
+
+No estilo do e-mail semanal da Uber (segunda a domingo, com setas para voltar semanas), mas com o número que o e-mail não mostra: **quanto sobrou** depois de pagar o carro. Os ganhos aparecem por app, com promoções e gorjetas. Os custos são os km dos turnos multiplicados pelo custo por km do dia: combustível (preço ÷ média de km/l dos tanques cheios), desgaste do plano de manutenção e fixos (seguro, parcela, celular, despesas eventuais) diluídos pelos km. Também mostra corridas, horas, sobra por hora, ganho por km rodado, km com passageiro e taxa da Uber, sempre comparando com a semana anterior (até o mesmo dia, se a semana ainda está em andamento). A visão Mês tem a mesma estrutura, e o resultado contábil (caixa x competência) continua ao lado. Modelo: `mart_relatorio_diario`.
+
+![Resumo da semana](docs/resumo_semana.png)
 
 ## Uber x 99: qual app paga melhor
 

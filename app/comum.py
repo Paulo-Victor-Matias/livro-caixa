@@ -131,7 +131,7 @@ def estilo() -> None:
       [data-testid="stMetricDelta"] { font-size: .75rem; }
       /* abas: uma linha só, compactas; a principal fica presa no topo ao rolar */
       [data-testid="stButtonGroup"] [role="radiogroup"] { flex-wrap: nowrap !important; }
-      [data-testid="stButtonGroup"] [role="radiogroup"] button { min-width: 0 !important; flex: 1 1 0 !important;
+      [data-testid="stButtonGroup"] [role="radiogroup"] button { min-width: 0 !important; flex: 1 1 auto !important;
           padding: .35rem .15rem !important; white-space: nowrap; }
       [data-testid="stButtonGroup"] [role="radiogroup"] button p { font-size: .82rem !important;
           overflow: hidden; text-overflow: ellipsis; }
@@ -146,7 +146,8 @@ def consultar(sql: str, **params) -> pd.DataFrame:
 
 VIEWS_GOLD = ("fct_turnos", "fct_corridas", "fct_competencia_diaria", "fct_caixa", "mart_resultado_mensal",
               "mart_desempenho_turnos", "mart_desempenho_corridas", "mart_composicao_custo_km",
-              "mart_recomendacao", "mart_conferencia", "mart_dias_trabalhados", "fct_turno_apps")
+              "mart_recomendacao", "mart_conferencia", "mart_dias_trabalhados", "fct_turno_apps",
+              "mart_relatorio_diario")
 
 
 # Colunas que só existem na versão atual das views: se faltarem, o banco está com as views de uma
