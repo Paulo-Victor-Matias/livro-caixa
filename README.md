@@ -88,6 +88,12 @@ Quem roda com os dois apps abertos lança o turno como **Uber + 99** e digita s�
 2. **Relatório da Uber importado** → as corridas e promoções da Uber caem no turno pelo horário (com 5 min de folga, e a corrida depois da meia-noite fica no turno da noite) → 99 = total − Uber.
 3. Nenhum dos dois → o turno fica de fora da comparação, com aviso e atalho para importar ou corrigir.
 
+**Arquivo "Baixar dados" da 99.** A 99 não tem extrato para exportar, mas o pedido de dados pela LGPD (99 Motorista → Configurações → Privacidade → Baixar dados) manda por e-mail um Excel com senha (código por SMS). O motorista abre, apaga as abas com dados pessoais e salva uma cópia sem senha; o importador lê **só** a aba `order_info`. Dois detalhes descobertos com dados reais:
+- os horários vêm no **fuso da China** (DiDi): 18:06 no arquivo é 07:06 em Brasília, e a conversão é feita na leitura;
+- `Total fee` é o **valor pago pelo passageiro**; o ganho do motorista não vem por corrida. O dbt estima repartindo a parte da 99 do turno entre as corridas da 99, pela tarifa (`int_corridas_ganho`), e a soma fecha com o turno.
+
+A chave de cada corrida usa o horário do chamado e o valor, porque o Order ID perde dígitos quando o Excel salva em CSV.
+
 A aba **Painel → 📱 Apps** compara R$ por corrida, bônus (em R$ e em % do ganho), R$ por hora, R$ por km do card e a parte que o app fica, com troféu para quem ganha em cada medida e a evolução semana a semana. Horas não se dividem no turno misto (os dois apps ficam abertos juntos), então o R$ por hora usa só os turnos de um app só. Modelos: `int_turnos_janela`, `int_importados_turno`, `int_turno_apps` e `fct_turno_apps`; a conferência (lançado x relatório) passou a usar a mesma ligação por horário.
 
 ![Uber x 99](docs/apps.png)

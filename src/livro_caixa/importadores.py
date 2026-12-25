@@ -3,6 +3,7 @@
 - CSV de abastecimentos (formato da planilha de controle, separador ';' e decimal ',')
 - PDF do relatório semanal da Uber (drivers.uber.com > Relatórios semanais > Baixar o PDF)
 - CSV de corridas no modelo do projeto (para dados por corrida com km e minutos)
+- Arquivo "Baixar dados" da 99 (aba order_info do Excel, ou um CSV dela)
 """
 from __future__ import annotations
 
@@ -10,6 +11,7 @@ import io
 import re
 import unicodedata
 from datetime import date, time
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 
@@ -191,4 +193,71 @@ def ler_corridas_csv(arquivo) -> list[dict]:
                 "chave_unica": f"{str(r['app']).strip()}|{quando}|{hora:%H:%M}|{ganho:.2f}",
             }
         )
+    return registros
+
+
+# ------------------------------------------ 99: arquivo "Baixar dados" -------
+# O Excel da 99 (DiDi) vem com os horários no fuso da China: 18:06 no arquivo é 07:06 em Brasília.
+FUSO_ARQUIVO_99 = ZoneInfo("Asia/Shanghai")
+FUSO_BRASIL = ZoneInfo("America/Sao_Paulo")
+ABA_99 = "order_info"  # só esta aba é lida: as outras têm documento, telefone, cartão e aparelho
+
+
+def _coluna(nome) -> str:
+    return " ".join(_sem_acento(str(nome)).replace("_", " ").split())
+
+
+def _horario_99(valor):
+    """Data e hora do arquivo da 99 (fuso da China) convertidas para Brasília."""
+    if valor is None or (isinstance(valor, float) and pd.isna(valor)) or str(valor).strip() == "":
+        return None
+    texto = str(valor).strip()
+    quando = pd.to_datetime(valor, dayfirst="/" in texto)
+    return quando.to_pydatetime().replace(tzinfo=FUSO_ARQUIVO_99).astimezone(FUSO_BRASIL)
+
+
+def ler_corridas_99(arquivo, nome: str | None = None) -> list[dict]:
+    """Corridas concluídas do arquivo "Baixar dados" da 99.
+
+    Lê só a aba order_info (Excel sem senha) ou um CSV com as mesmas colunas. O arquivo não traz o
+    ganho do motorista: 'Total fee' é o valor pago pelo passageiro. O ganho fica vazio e é estimado no
+    dbt pela parte da 99 do turno. A chave usa o horário do chamado e o valor (o Order ID perde dígitos
+    quando o Excel salva em CSV), então importar o mesmo arquivo de novo não duplica.
+    """
+    nome = (nome or getattr(arquivo, "name", "") or "").lower()
+    if nome.endswith((".xlsx", ".xlsm")):
+        try:
+            planilha = pd.ExcelFile(arquivo)
+        except Exception as erro:  # arquivo com senha ou corrompido
+            raise ValueError("Não consegui abrir o Excel. Se ele ainda tem senha, abra no Excel com o código do "
+                             "SMS e salve uma cópia sem senha.") from erro
+        aba = next((a for a in planilha.sheet_names if _coluna(a) == "order info"), None)
+        if aba is None:
+            raise ValueError(f"Não achei a aba {ABA_99} no arquivo. Abas encontradas: {planilha.sheet_names}")
+        df = pd.read_excel(planilha, sheet_name=aba, dtype=object)
+    else:
+        df = pd.read_csv(arquivo, sep=None, engine="python", dtype=str)
+    df.columns = [_coluna(c) for c in df.columns]
+    faltando = [c for c in ("order status", "order call time for pax", "driver answer time", "total fee")
+                if c not in df.columns]
+    if faltando:
+        raise ValueError(f"Este não parece o arquivo da 99 (aba {ABA_99}). Faltam colunas: {faltando}")
+
+    registros = []
+    for _, r in df.iterrows():
+        if _coluna(r["order status"]) != "finished":
+            continue  # cancelada ('unfinished'): sem ganho
+        inicio = _horario_99(r["driver answer time"]) or _horario_99(r["order call time for pax"])
+        chamado = _horario_99(r["order call time for pax"]) or inicio
+        valor = _numero_br(r["total fee"])
+        if inicio is None:
+            continue
+        duracao = _numero_br(r.get("order duration"))
+        registros.append({
+            "data": inicio.date(), "hora": time(inicio.hour, inicio.minute), "app": "99", "categoria": "99",
+            "ganho": None, "km": _numero_br(r.get("charged distance")),
+            "minutos": round(duracao / 60, 1) if duracao else None, "valor_passageiro": valor,
+            "origem": "99_baixar_dados",
+            "chave_unica": f"99|{chamado:%Y-%m-%d %H:%M:%S}|{(valor or 0):.2f}",
+        })
     return registros

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pandas as pd
 import streamlit as st
-from comum import consultar, engine, veiculos
+from comum import brl, consultar, engine, veiculos
 
 from livro_caixa import db, importadores
 
@@ -46,6 +46,32 @@ def pagina():
             st.success(f"{novas} corridas novas; {existentes} já existiam e foram completadas.")
         except ValueError as erro:
             st.error(str(erro))
+
+    st.subheader("Corridas da 99 (arquivo Baixar dados)")
+    st.caption("App 99 Motorista → Configurações → Privacidade → Baixar dados. O Excel chega por e-mail com "
+               "senha (código por SMS). Abra no Excel, apague as abas driver_base, card_info e device_info e "
+               "salve uma cópia sem senha (Salvar como → Ferramentas → Opções gerais). Só a aba order_info é lida.")
+    arq99 = st.file_uploader("Excel ou CSV da 99", type=["xlsx", "csv"], key="arquivo_99")
+    if arq99:
+        try:
+            corridas99 = importadores.ler_corridas_99(arq99, arq99.name)
+        except ValueError as erro:
+            st.error(str(erro))
+        else:
+            if not corridas99:
+                st.info("Nenhuma corrida concluída no arquivo.")
+            else:
+                prev = pd.DataFrame(corridas99)
+                st.write(f"{len(prev)} corridas concluídas, {brl(prev['valor_passageiro'].sum())} pagos pelos "
+                         "passageiros.")
+                st.dataframe(prev[["data", "hora", "km", "minutos", "valor_passageiro"]].rename(
+                    columns={"valor_passageiro": "pago pelo passageiro"}), hide_index=True, width="stretch")
+                st.caption("Horários já convertidos para Brasília (o arquivo vem no fuso da China, 11 h à "
+                           "frente). O ganho de cada corrida não vem no arquivo: o app reparte o ganho da 99 do "
+                           "turno entre as corridas, pela tarifa. Canceladas ficam de fora.")
+                if st.button("Importar corridas da 99", type="primary", key="importar_99"):
+                    novas, existentes = db.mesclar_corridas(e, corridas99)
+                    st.success(f"{novas} corridas novas da 99; {existentes} já existiam.")
 
     st.subheader("Planilha de abastecimentos (CSV)")
     v = veiculos()

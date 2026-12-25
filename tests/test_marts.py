@@ -153,3 +153,31 @@ def test_relatorio_diario_fecha_com_turnos_e_ganhos_extras(banco_exemplo):
     assert float(r.l) == pytest.approx(float(t.l) + float(extras), abs=0.01)
     assert float(r.c) == pytest.approx(float(t.c), abs=0.01)
     assert float(r["apps"]) == pytest.approx(float(r["corridas"]), abs=0.01)  # a divisão por app fecha com o total
+
+
+def test_ganho_estimado_da_99_fecha_com_a_parte_da_99_do_turno(banco_vazio):
+    from datetime import date, time
+
+    engine, url = banco_vazio
+    exemplo.carregar(engine, dias=5)
+    tid = db.inserir(engine, "turnos", {"veiculo_id": 1, "data": date(2026, 12, 23), "app": "Uber + 99",
+                                        "hora_inicio": time(6, 30), "hora_fim": time(9, 0),
+                                        "ganhos_corridas": 100, "promocoes": 0, "qtd_corridas": 4,
+                                        "ganhos_99": 41.70, "odometro_inicio": 90000, "odometro_fim": 90060})
+    db.mesclar_corridas(engine, [
+        {"data": date(2026, 12, 23), "hora": time(7, 7), "app": "99", "categoria": "99", "ganho": None, "km": 4.89,
+         "minutos": 10.3, "valor_passageiro": 8.6, "origem": "99_baixar_dados", "chave_unica": "99|a"},
+        {"data": date(2026, 12, 23), "hora": time(8, 7), "app": "99", "categoria": "99", "ganho": None, "km": 6.99,
+         "minutos": 15.4, "valor_passageiro": 14.3, "origem": "99_baixar_dados", "chave_unica": "99|b"},
+        {"data": date(2026, 11, 1), "hora": time(23, 0), "app": "99", "categoria": "99", "ganho": None, "km": 3,
+         "minutos": 8, "valor_passageiro": 9, "origem": "99_baixar_dados", "chave_unica": "99|sem-turno"},
+    ])
+    assert rodar_dbt(url).returncode == 0
+    c = db.consultar(engine, "select ganho, ganho_estimado, valor_passageiro from gold.fct_corridas "
+                             "where app = '99' and turno_id = :t order by hora", t=tid)
+    assert c["ganho_estimado"].all()
+    assert float(c["ganho"].sum()) == pytest.approx(41.70, abs=0.02)
+    assert float(c["ganho"].iloc[0]) == pytest.approx(41.70 * 8.6 / 22.9, abs=0.01)  # pela tarifa
+    sem_turno = db.consultar(engine, "select count(*) n from gold.fct_corridas where data = '2026-11-01' "
+                                     "and app = '99' and valor_passageiro = 9")["n"].iloc[0]
+    assert sem_turno == 0  # sem turno, sem ganho: fica fora até o turno ser lançado

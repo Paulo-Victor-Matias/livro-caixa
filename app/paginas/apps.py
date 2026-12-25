@@ -110,7 +110,7 @@ def pagina():
     if apps.empty:
         st.info("Ainda não há turnos encerrados nesse período.")
         return
-    corridas = consultar(f"""select c.app, c.ganho, c.km, c.valor_passageiro, par.km_ate_passageiro
+    corridas = consultar(f"""select c.app, c.ganho, c.ganho_estimado, c.km, c.valor_passageiro, par.km_ate_passageiro
                              from gold.fct_corridas c cross join silver.stg_parametros par{filtro.replace('data', 'c.data')}""",
                          desde=desde)
     for col in ("ganho_total", "promocoes", "corridas", "horas"):
@@ -126,10 +126,12 @@ def pagina():
         notas = ["¹ Só turnos de um app só: no Uber + 99 os dois apps ficam abertos juntos, então as horas "
                  f"não se dividem ({num(r.loc['horas', 'Uber'], 1)} h na Uber, {num(r.loc['horas', '99'], 1)} h na 99)."]
         if not r.loc["corridas_importadas", "99"]:
-            notas.append("² Pelas corridas importadas. A 99 não tem relatório para baixar, então essas medidas "
-                         "aparecem só para a Uber.")
+            notas.append("² Pelas corridas importadas. Para ver a 99 aqui, importe o arquivo \"Baixar dados\" "
+                         "da 99 em Mais → Importar.")
         else:
-            notas.append("² Pelas corridas importadas (com km e valor pago pelo passageiro).")
+            notas.append("² Pelas corridas importadas (com km e valor pago pelo passageiro). Na 99 o arquivo não "
+                         "traz o ganho de cada corrida: ele é estimado repartindo o ganho da 99 no turno pelo "
+                         "valor pago.")
         st.caption("  \n".join(notas))
         _grafico_semanas(apps)
 
