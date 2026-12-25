@@ -163,7 +163,7 @@ def test_ganho_estimado_da_99_fecha_com_a_parte_da_99_do_turno(banco_vazio):
     tid = db.inserir(engine, "turnos", {"veiculo_id": 1, "data": date(2026, 12, 23), "app": "Uber + 99",
                                         "hora_inicio": time(6, 30), "hora_fim": time(9, 0),
                                         "ganhos_corridas": 100, "promocoes": 0, "qtd_corridas": 4,
-                                        "ganhos_99": 41.70, "odometro_inicio": 90000, "odometro_fim": 90060})
+                                        "ganhos_99": 17.50, "odometro_inicio": 90000, "odometro_fim": 90060})
     db.mesclar_corridas(engine, [
         {"data": date(2026, 12, 23), "hora": time(7, 7), "app": "99", "categoria": "99", "ganho": None, "km": 4.89,
          "minutos": 10.3, "valor_passageiro": 8.6, "origem": "99_baixar_dados", "chave_unica": "99|a"},
@@ -176,8 +176,43 @@ def test_ganho_estimado_da_99_fecha_com_a_parte_da_99_do_turno(banco_vazio):
     c = db.consultar(engine, "select ganho, ganho_estimado, valor_passageiro from gold.fct_corridas "
                              "where app = '99' and turno_id = :t order by hora", t=tid)
     assert c["ganho_estimado"].all()
-    assert float(c["ganho"].sum()) == pytest.approx(41.70, abs=0.02)
-    assert float(c["ganho"].iloc[0]) == pytest.approx(41.70 * 8.6 / 22.9, abs=0.01)  # pela tarifa
+    assert float(c["ganho"].sum()) == pytest.approx(17.50, abs=0.02)
+    assert float(c["ganho"].iloc[0]) == pytest.approx(17.50 * 8.6 / 22.9, abs=0.01)  # pela tarifa
     sem_turno = db.consultar(engine, "select count(*) n from gold.fct_corridas where data = '2026-11-01' "
                                      "and app = '99' and valor_passageiro = 9")["n"].iloc[0]
     assert sem_turno == 0  # sem turno, sem ganho: fica fora até o turno ser lançado
+
+
+def test_conferencia_99_aponta_turno_que_nao_fecha(banco_vazio):
+    from datetime import date, time
+
+    engine, url = banco_vazio
+    exemplo.carregar(engine, dias=3)
+
+    def turno(dia, app, total, **extra):
+        return db.inserir(engine, "turnos", {"veiculo_id": 1, "data": dia, "app": app, "hora_inicio": time(6, 30),
+                                             "hora_fim": time(9, 0), "ganhos_corridas": total, "promocoes": 0,
+                                             "qtd_corridas": 6, **extra})
+
+    def corrida_99(dia, chave, valor):
+        return {"data": dia, "hora": time(7, 30), "app": "99", "categoria": "99", "ganho": None, "km": 5,
+                "minutos": 12, "valor_passageiro": valor, "origem": "99_baixar_dados", "chave_unica": chave}
+
+    so_uber = turno(date(2026, 11, 2), "Uber", 80)
+    zerada = turno(date(2026, 11, 3), "Uber + 99", 80, ganhos_99=0)
+    demais = turno(date(2026, 11, 4), "Uber + 99", 80, ganhos_99=27)
+    certo = turno(date(2026, 11, 5), "Uber + 99", 80, ganhos_99=15)
+    db.mesclar_corridas(engine, [corrida_99(date(2026, 11, d), f"99|{d}", 19.10) for d in (2, 3, 4, 5)])
+    assert rodar_dbt(url).returncode == 0
+    sit = db.consultar(engine, "select turno_id, situacao from gold.mart_conferencia_99").set_index("turno_id")
+    assert sit.loc[so_uber, "situacao"] == "turno_so_uber"
+    assert sit.loc[zerada, "situacao"] == "parte_99_zerada"
+    assert sit.loc[demais, "situacao"] == "parte_99_maior_que_tarifa"
+    assert sit.loc[certo, "situacao"] == "ok"
+    # só a do turno que fecha entra nas medidas por corrida, e as corridas da 99 vêm do arquivo
+    ganhos = db.consultar(engine, "select turno_id, ganho from gold.fct_corridas where app = '99' "
+                                  "and data between '2026-11-02' and '2026-11-05'")
+    assert ganhos["turno_id"].tolist() == [certo] and float(ganhos["ganho"].iloc[0]) == 15.0
+    n99 = db.consultar(engine, "select corridas from gold.fct_turno_apps where turno_id = :t and app = '99'",
+                       t=demais)["corridas"].iloc[0]
+    assert n99 == 1

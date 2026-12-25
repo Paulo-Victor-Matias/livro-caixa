@@ -18,6 +18,17 @@ models:
     columns:
       - name: data
         data_tests: [unique, not_null]
+  - name: mart_conferencia_99
+    description: >
+      Turnos com corridas da 99 importadas e se a parte da 99 (total − Uber ou informada) fecha com elas.
+    columns:
+      - name: turno_id
+        data_tests: [unique, not_null]
+      - name: situacao
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['ok', 'turno_so_uber', 'sem_separacao', 'parte_99_zerada', 'parte_99_maior_que_tarifa']
   - name: fct_turno_apps
     description: >
       Ganhos de cada turno por app (Uber, 99). Turno "Uber + 99" é dividido pela parte da 99 informada

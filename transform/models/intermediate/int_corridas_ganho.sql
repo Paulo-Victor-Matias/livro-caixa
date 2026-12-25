@@ -2,8 +2,9 @@
 -- A Uber informa o ganho de cada corrida. A 99 não: o arquivo "Baixar dados" traz só o valor pago
 -- pelo passageiro. Para a 99, o ganho é estimado repartindo a parte da 99 do turno (int_turno_apps:
 -- o que você informou, ou total − Uber) entre as corridas da 99 daquele turno, na proporção do valor
--- pago. A soma das estimativas fecha com a parte da 99 do turno. Corrida sem turno ou sem valor pago
--- fica sem ganho (e fora das medidas por corrida).
+-- pago. A soma das estimativas fecha com a parte da 99 do turno. Fica sem ganho (e fora das medidas
+-- por corrida) a corrida sem turno, sem valor pago, ou de turno em que a parte da 99 deu zero ou passou
+-- do que os passageiros pagaram: aí o total lançado não fecha, e a aba Apps mostra o turno para corrigir.
 with corridas as (
     select c.*, i.turno_id
     from {{ ref('stg_corridas') }} c
@@ -23,7 +24,8 @@ parte_99 as (
 
 select
     c.corrida_id, c.data, c.hora, c.app, c.categoria,
-    coalesce(c.ganho, round(p.ganhos * c.valor_passageiro / nullif(t.tarifa, 0), 2)) as ganho,
+    coalesce(c.ganho, case when p.ganhos > 0 and p.ganhos <= t.tarifa  -- conta que fecha (mart_conferencia_99)
+                           then round(p.ganhos * c.valor_passageiro / t.tarifa, 2) end)        as ganho,
     c.ganho is null                                                                  as ganho_estimado,
     c.km, c.minutos, c.valor_passageiro, c.origem, c.faixa_horaria, c.hora_do_dia, c.faixa_distancia, c.mes,
     c.turno_id

@@ -147,7 +147,7 @@ def consultar(sql: str, **params) -> pd.DataFrame:
 VIEWS_GOLD = ("fct_turnos", "fct_corridas", "fct_competencia_diaria", "fct_caixa", "mart_resultado_mensal",
               "mart_desempenho_turnos", "mart_desempenho_corridas", "mart_composicao_custo_km",
               "mart_recomendacao", "mart_conferencia", "mart_dias_trabalhados", "fct_turno_apps",
-              "mart_relatorio_diario")
+              "mart_relatorio_diario", "mart_conferencia_99")
 
 
 # Colunas que só existem na versão atual das views: se faltarem, o banco está com as views de uma

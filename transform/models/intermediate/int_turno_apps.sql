@@ -25,6 +25,13 @@ uber_importado as (
     group by turno_id
 ),
 
+noventa_importado as (  -- corridas da 99 do arquivo "Baixar dados" ligadas ao turno
+    select turno_id, count(*) as corridas
+    from {{ ref('int_importados_turno') }}
+    where app = '99' and tipo = 'corrida' and turno_id is not null
+    group by turno_id
+),
+
 mistos as (
     select
         t.*,
@@ -36,15 +43,18 @@ mistos as (
         end                                  as fonte,
         coalesce(u.ganhos, 0)                as uber_ganhos_rel,
         coalesce(u.corridas, 0)              as uber_corridas_rel,
-        coalesce(u.promocoes, 0)             as uber_promos_rel
+        coalesce(u.promocoes, 0)             as uber_promos_rel,
+        n.corridas                           as corridas_99_arquivo
     from turnos t
     left join dias_com_relatorio r on r.data = t.data
     left join uber_importado u on u.turno_id = t.turno_id
+    left join noventa_importado n on n.turno_id = t.turno_id
     where t.app = 'Uber + 99'
 ),
 
 -- Campo a campo: o que você informou; se não informou, total − Uber do relatório (quando há relatório).
 -- Promoção sem app informado e sem relatório: dividida na proporção dos ganhos.
+-- Corridas: o que você informou; senão as corridas da 99 importadas do arquivo; senão total − Uber.
 -- Corridas sem informação: ficam vazias (o R$ por corrida desse turno não entra na conta).
 partes_99 as (
     select
@@ -55,6 +65,7 @@ partes_99 as (
              when tem_relatorio then greatest(promocoes - uber_promos_rel, 0) end                as promocoes_99_rel,
         case when qtd_corridas is null then null
              when corridas_99 is not null then least(corridas_99, qtd_corridas)
+             when corridas_99_arquivo is not null then least(corridas_99_arquivo, qtd_corridas)
              when tem_relatorio then greatest(qtd_corridas - uber_corridas_rel, 0) end           as corridas_99_calc
     from mistos m
 ),

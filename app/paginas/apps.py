@@ -12,6 +12,15 @@ from livro_caixa import relogio
 
 PERIODOS = {"7 dias": 7, "30 dias": 30, "90 dias": 90, "Tudo": None}
 CORES = {"Uber": "#257de0", "99": "#f47230"}  # cor segue o app, sempre a mesma
+PROBLEMAS_99 = {
+    "turno_so_uber": "o turno está como **Uber**, mas tem corridas da 99. Mude o app para **Uber + 99** e some o "
+                     "ganho da 99 ao total.",
+    "sem_separacao": "falta o relatório da Uber desse dia. Importe-o ou informe **Ganhos 99** no turno.",
+    "parte_99_zerada": "o total lançado menos a Uber deu **zero**, então o total parece só da Uber. Some o ganho "
+                       "da 99 do dia ao total e informe **Ganhos 99**.",
+    "parte_99_maior_que_tarifa": "a parte da 99 ({g99}) passou do que os passageiros pagaram ({tarifa}). O total "
+                                 "parece ter ganho da 99 de outros dias: informe em **Ganhos 99** só o do dia.",
+}
 FONTES = {"relatorio_uber": "pelo relatório da Uber", "informado": "com a parte da 99 informada"}
 
 
@@ -141,6 +150,7 @@ def pagina():
                   if (mistos["fonte"] == f).any()]
         if partes:
             st.caption(f"Turnos **Uber + 99** separados: {', '.join(partes)}. A 99 é o total menos a Uber.")
+    _conferir_99()
     sem = apps[apps["fonte"] == "sem_separacao"]
     if not sem.empty:
         datas = ", ".join(sorted({f"{d:%d/%m}" for d in sem["data"]}))
@@ -152,3 +162,19 @@ def pagina():
                   width="stretch")
         c2.button("✏️ Corrigir turno", key="apps_corrigir", on_click=ir, args=("mais",),
                   kwargs={"sub_mais": "corrigir"}, width="stretch")
+
+
+def _conferir_99() -> None:
+    """Turnos com corridas da 99 importadas em que a parte da 99 não fecha (mart_conferencia_99)."""
+    errados = consultar("select * from gold.mart_conferencia_99 where situacao <> 'ok' order by data, hora_inicio")
+    if errados.empty:
+        return
+    linhas = []
+    for r in errados.itertuples():
+        motivo = PROBLEMAS_99[r.situacao].format(g99=brl(r.ganhos_99), tarifa=brl(r.pago_passageiros_99))
+        linhas.append(f"- **{r.data:%d/%m}** ({int(r.corridas_99)} corrida(s) da 99, "
+                      f"{brl(r.pago_passageiros_99)} pagos): {motivo}")
+    st.warning("**Turnos com a 99 para conferir.** O arquivo da 99 não traz o seu ganho, então ele sai do total "
+               "do turno. Enquanto o total não fecha, essas corridas ficam fora do R$/km e da parte do app.\n\n"
+               + "\n".join(linhas) + "\n\nO valor certo de cada dia está no app 99 Motorista → Seus ganhos → "
+               "Diários. Corrija em Mais → Corrigir.")
