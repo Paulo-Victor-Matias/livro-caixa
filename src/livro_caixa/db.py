@@ -241,11 +241,42 @@ def lancar_abastecimento(engine: Engine, *, veiculo: str, data: date, hora: time
         })
 
 
+JANELA_MESMA_CORRIDA_MIN = 90  # PDF semanal e página/CSV da Uber anotam horários diferentes da mesma corrida
+
+
 def mesclar_corridas(engine: Engine, registros: list[dict[str, Any]]) -> tuple[int, int]:
-    """Insere corridas novas e completa km/minutos/valor das que já existem (mesma chave_unica)."""
+    """Insere corridas novas e completa as que já existem. Retorna (novas, já existentes).
+
+    A mesma corrida pode chegar por fontes diferentes: o PDF semanal (hora do evento, sem km) e o
+    CSV/página (hora da atividade, com km, minutos e valor pago). Como os horários diferem, além da
+    chave_unica a corrida é reconhecida por app + dia + ganho com até 90 minutos de diferença,
+    vinda de outra origem. Nesse caso fica uma linha só, com os dados do CSV.
+    """
     inseridas = atualizadas = 0
     with engine.begin() as conn:
         for reg in registros:
+            reg = {"origem": None, **reg}
+            gemea = None
+            if reg.get("ganho") is not None:
+                gemea = conn.execute(text("""
+                    select id, origem from raw.corridas
+                    where app = :app and data = :data and ganho = :ganho
+                      and coalesce(origem, '') <> coalesce(:origem, '') and chave_unica <> :chave_unica
+                      and (origem = 'pdf_semanal') <> (coalesce(:origem, '') = 'pdf_semanal')
+                      and abs(extract(epoch from (hora - cast(:hora as time)))) <= :janela * 60
+                    order by abs(extract(epoch from (hora - cast(:hora as time))))
+                    limit 1
+                """), {**reg, "janela": JANELA_MESMA_CORRIDA_MIN}).first()
+            if gemea is not None:
+                if reg["origem"] != "pdf_semanal":  # chegou o CSV de uma corrida que veio pelo PDF: ele manda
+                    conn.execute(text("""
+                        update raw.corridas set hora = :hora, categoria = :categoria, km = :km,
+                            minutos = :minutos, valor_passageiro = :valor_passageiro, origem = :origem,
+                            chave_unica = :chave_unica
+                        where id = :id
+                    """), {**reg, "id": gemea.id})
+                atualizadas += 1
+                continue
             r = conn.execute(text("""
                 insert into raw.corridas (data, hora, app, categoria, ganho, km, minutos, valor_passageiro, origem, chave_unica)
                 values (:data, :hora, :app, :categoria, :ganho, :km, :minutos, :valor_passageiro, :origem, :chave_unica)

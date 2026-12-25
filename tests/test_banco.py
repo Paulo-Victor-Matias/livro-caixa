@@ -136,3 +136,49 @@ def test_categorias_sabem_quanto_tempo_duram(banco_vazio):
     assert float(c.loc["IPVA e licenciamento", "duracao_meses"]) == 12
     assert c.loc["Pneus", "rateio_sugerido"] == "plano"
     assert db.parametros(engine)["incluir_custos_economicos"] == 0  # visão caixa
+
+
+def _corrida(hora, ganho, origem, chave, km=None):
+    return {"data": date(2026, 12, 23), "hora": hora, "app": "Uber", "categoria": "Uber X", "ganho": ganho,
+            "km": km, "minutos": None, "valor_passageiro": None, "origem": origem, "chave_unica": chave}
+
+
+def test_mesma_corrida_pelo_pdf_e_pelo_csv_com_horas_diferentes_fica_uma_so(banco_vazio):
+    engine, _ = banco_vazio
+    # PDF primeiro (hora do evento), CSV depois (hora da atividade, com km): o CSV assume a linha
+    assert db.mesclar_corridas(engine, [_corrida(time(7, 40), 8.30, "pdf_semanal", "pdf|1")]) == (1, 0)
+    assert db.mesclar_corridas(engine, [_corrida(time(7, 12), 8.30, "csv", "csv|1", km=4.9)]) == (0, 1)
+    c = db.tabela(engine, "corridas")
+    assert len(c) == 1 and c.iloc[0].origem == "csv" and float(c.iloc[0].km) == 4.9
+    # e o PDF importado de novo depois do CSV não duplica
+    assert db.mesclar_corridas(engine, [_corrida(time(7, 40), 8.30, "pdf_semanal", "pdf|1")]) == (0, 1)
+    assert len(db.tabela(engine, "corridas")) == 1
+
+
+def test_corridas_diferentes_com_o_mesmo_valor_continuam_separadas(banco_vazio):
+    engine, _ = banco_vazio
+    db.mesclar_corridas(engine, [_corrida(time(7, 12), 8.30, "csv", "csv|1"),
+                                 _corrida(time(7, 50), 8.30, "csv", "csv|2"),   # mesma origem: não casa
+                                 _corrida(time(12, 0), 8.30, "pdf_semanal", "pdf|9")])  # longe demais
+    assert len(db.tabela(engine, "corridas")) == 3
+
+
+def test_migracao_007_descarta_transferencia_e_repetidas_sem_perder_nada(banco_vazio):
+    from sqlalchemy import text
+
+    engine, _ = banco_vazio
+    with engine.begin() as conn:  # dados como ficaram com o importador antigo
+        for hora, ganho, cat, origem, chave in [
+            ("04:16", 548.72, "Transferido para a conta bancária", "pdf_semanal", "t1"),
+            ("07:12", 8.30, "Uber X", "csv", "c1"), ("07:40", 8.30, "Uber X", "pdf_semanal", "p1"),
+            ("09:00", 15.00, "Uber X", "pdf_semanal", "p2"),  # só no PDF: fica
+        ]:
+            conn.execute(text("insert into raw.corridas (data, hora, app, categoria, ganho, origem, chave_unica) "
+                              "values ('2026-12-23', :h, 'Uber', :c, :g, :o, :k)"),
+                         {"h": hora, "c": cat, "g": ganho, "o": origem, "k": chave})
+        conn.exec_driver_sql(db.MIGRATIONS.joinpath("007_limpa_corridas_pdf.sql").read_text(encoding="utf-8"))
+    ficaram = sorted(db.tabela(engine, "corridas")["chave_unica"])
+    assert ficaram == ["c1", "p2"]
+    fora = db.consultar(engine, "select chave_unica, motivo from raw.corridas_descartadas order by chave_unica")
+    assert fora["chave_unica"].tolist() == ["p1", "t1"]
+    assert "transferencia" in fora["motivo"].iloc[1]

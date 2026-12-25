@@ -144,6 +144,8 @@ def ler_relatorio_semanal_uber(texto: str) -> tuple[list[dict], list[dict]]:
         nome = _RE_HORA.sub(" ", nome)
         nome = re.sub(r"\s+", " ", nome).strip(" -")
 
+        if "transfer" in _sem_acento(nome):
+            continue  # "Transferido para a conta bancária": é o saque da semana, não corrida
         if "promo" in _sem_acento(nome) or "comissao" in _sem_acento(nome):
             promocoes.append(
                 {

@@ -94,6 +94,8 @@ Quem roda com os dois apps abertos lança o turno como **Uber + 99** e digita s�
 
 A chave de cada corrida usa o horário do chamado e o valor, porque o Order ID perde dígitos quando o Excel salva em CSV.
 
+**A mesma corrida por dois caminhos.** O PDF semanal da Uber anota a hora do evento, e a página/CSV anota a hora da atividade, então a mesma corrida chegava com chaves diferentes e era contada duas vezes. O importador agora reconhece a corrida por app + dia + ganho com até 90 minutos de diferença, vinda da outra origem, e fica com uma linha só (a do CSV, que tem km e valor pago). O PDF também deixou de ler "Transferido para a conta bancária" como corrida. A migração `007` limpou o que já tinha entrado assim, guardando as linhas removidas em `raw.corridas_descartadas`.
+
 A aba **Painel → 📱 Apps** compara R$ por corrida, bônus (em R$ e em % do ganho), R$ por hora, R$ por km do card e a parte que o app fica, com troféu para quem ganha em cada medida e a evolução semana a semana. Horas não se dividem no turno misto (os dois apps ficam abertos juntos), então o R$ por hora usa só os turnos de um app só. Modelos: `int_turnos_janela`, `int_importados_turno`, `int_turno_apps` e `fct_turno_apps`; a conferência (lançado x relatório) passou a usar a mesma ligação por horário.
 
 ![Uber x 99](docs/apps.png)

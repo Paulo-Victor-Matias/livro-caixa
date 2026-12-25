@@ -149,3 +149,11 @@ def test_99_arquivo_errado_da_mensagem_clara(tmp_path):
         imp.ler_corridas_99(str(tmp_path / "x.csv"), "x.csv")
     with pytest.raises(ValueError, match="sem senha"):
         imp.ler_corridas_99(io.BytesIO(b"nao e excel"), "protegido.xlsx")
+
+
+def test_pdf_ignora_transferencia_para_conta_bancaria():
+    texto = TEXTO_PDF + ("seg., 21 de dez. Transferido para a conta bancária -R$ 548,72 R$ 0,00\n"
+                         "4\x0016 21 de dez. 4\x0016\n")
+    corridas, promos = imp.ler_relatorio_semanal_uber(texto)
+    assert all("ransfer" not in c["categoria"] for c in corridas)
+    assert len(corridas) == 2 and len(promos) == 1
